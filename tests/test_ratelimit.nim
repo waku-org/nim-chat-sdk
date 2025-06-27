@@ -12,6 +12,17 @@ type
     content: string
     id: int
 
+# Implement Serializable for test types
+proc toBytes*(s: string): seq[byte] =
+  cast[seq[byte]](s)
+
+proc toBytes*(msg: TestMessage): seq[byte] =
+  result = toBytes(msg.content)
+  result.add(cast[seq[byte]](@[byte(msg.id)]))
+
+proc toBytes*(i: int): seq[byte] =
+  cast[seq[byte]](@[byte(i)])
+
 suite "Rate Limit Manager":
   setup:
     ## Given
