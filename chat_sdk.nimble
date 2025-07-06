@@ -12,10 +12,11 @@ srcDir        = "src"
 requires "nim >= 2.2.4",
   "chronicles",
   "chronos",
-  "db_connector"
+  "db_connector",
+  "waku"
 
 task buildSharedLib, "Build shared library for C bindings":
-  exec "nim c --app:lib --out:../library/c-bindings/libchatsdk.so chat_sdk/chat_sdk.nim"
+  exec "nim c --mm:refc --app:lib --out:../library/c-bindings/libchatsdk.so chat_sdk/chat_sdk.nim"
 
 task buildStaticLib, "Build static library for C bindings":
-  exec "nim c --app:staticLib --out:../library/c-bindings/libchatsdk.a chat_sdk/chat_sdk.nim" 
+  exec "nim c --mm:refc --app:staticLib --out:../library/c-bindings/libchatsdk.a chat_sdk/chat_sdk.nim" 

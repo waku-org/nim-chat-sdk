@@ -1,183 +1,192 @@
-import std/[times, deques]
+import std/[times, deques, options]
+# import ./token_bucket
+import waku/common/rate_limit/token_bucket
 import chronos
 
 type
-  Serializable* = concept x
-    x.toBytes() is seq[byte]
+  CapacityState = enum
+    Normal = 0
+    AlmostNone = 1
+    None = 2
 
-  MessagePriority* = enum
+  SendResult* = enum
+    PassedToSender = 0
+    Enqueued = 1
+    Dropped = 2
+    DroppedBatchTooLarge = 3
+
+  Priority* = enum
     Critical = 0
     Normal = 1
     Optional = 2
 
-  QueuedMessage*[T: Serializable] = ref object of RootObj
-    messageId*: string
-    msg*: T
-    priority*: MessagePriority
-    queuedAt*: float
+  Serializable* =
+    concept x
+        x.toBytes() is seq[byte]
 
-  MessageSender*[T: Serializable] = proc(messageId: string, msg: T): Future[bool] {.async.}
+  MessageSender*[T: Serializable] =
+    proc(msgs: seq[tuple[msgId: string, msg: T]]): Future[void] {.async.}
 
   RateLimitManager*[T: Serializable] = ref object
-    messageCount*: int = 100  # Default to 100 messages
-    epochDurationSec*: int = 600  # Default to 10 minutes
-    currentCount*: int
-    lastResetTime*: float
-    criticalQueue*: Deque[QueuedMessage[T]]
-    normalQueue*: Deque[QueuedMessage[T]]
-    optionalQueue*: Deque[QueuedMessage[T]]
-    sender*: MessageSender[T]
-    isRunning*: bool
-    sendTask*: Future[void]
+    bucket: TokenBucket
+    sender: MessageSender[T]
+    running: bool
+    queueCritical: Deque[seq[tuple[msgId: string, msg: T]]]
+    queueNormal: Deque[seq[tuple[msgId: string, msg: T]]]
+    sleepDuration: chronos.Duration
 
-proc newRateLimitManager*[T: Serializable](messageCount: int, epochDurationSec: int, sender: MessageSender[T]): RateLimitManager[T] =
+proc newRateLimitManager*[T: Serializable](
+    sender: MessageSender[T],
+    capacity: int = 100,
+    duration: chronos.Duration = chronos.minutes(10),
+    sleepDuration: chronos.Duration = chronos.milliseconds(1000),
+): RateLimitManager[T] =
   RateLimitManager[T](
-    messageCount: messageCount,
-    epochDurationSec: epochDurationSec,
-    currentCount: 0,
-    lastResetTime: epochTime(),
-    criticalQueue: initDeque[QueuedMessage[T]](),
-    normalQueue: initDeque[QueuedMessage[T]](),
-    optionalQueue: initDeque[QueuedMessage[T]](),
+    bucket: TokenBucket.newStrict(capacity, duration),
     sender: sender,
-    isRunning: false
+    running: false,
+    queueCritical: Deque[seq[tuple[msgId: string, msg: T]]](),
+    queueNormal: Deque[seq[tuple[msgId: string, msg: T]]](),
+    sleepDuration: sleepDuration,
   )
 
-proc updateEpochIfNeeded[T: Serializable](manager: RateLimitManager[T]) =
-  let now = epochTime()
-  if now - manager.lastResetTime >= float(manager.epochDurationSec):
-    manager.lastResetTime = now
-    manager.currentCount = 0
-
-proc getUsagePercent[T: Serializable](manager: RateLimitManager[T]): float =
-  if manager.messageCount == 0:
-    return 1.0
-  float(manager.currentCount) / float(manager.messageCount)
-
-proc queueForSend*[T: Serializable](manager: RateLimitManager[T], messageId: string, msg: T, priority: MessagePriority) =
-  manager.updateEpochIfNeeded()
-  
-  let queuedMsg = QueuedMessage[T](
-    messageId: messageId,
-    msg: msg,
-    priority: priority,
-    queuedAt: epochTime()
-  )
-  
-  let usagePercent = manager.getUsagePercent()
-  
-  if usagePercent >= 1.0:
-    # Quota exhausted - queue critical on top, queue normal, drop optional
-    case priority:
-    of Critical:
-      manager.criticalQueue.addLast(queuedMsg)
-    of Normal:
-      manager.normalQueue.addLast(queuedMsg)
-    of Optional:
-      discard  # Drop optional messages when quota exhausted
-  elif usagePercent >= 0.7:
-    # Low quota - send critical, queue normal, drop optional
-    case priority:
-    of Critical:
-      manager.criticalQueue.addLast(queuedMsg)
-    of Normal:
-      manager.normalQueue.addLast(queuedMsg)
-    of Optional:
-      discard  # Drop optional messages when quota low
+proc getCapacityState[T: Serializable](
+    manager: RateLimitManager[T], now: Moment, count: int = 1
+): CapacityState =
+  let (budget, budgetCap) = manager.bucket.getAvailableCapacity(now)
+  let countAfter = budget - count
+  let ratio = countAfter.float / budgetCap.float
+  if ratio < 0.0:
+    return CapacityState.None
+  elif ratio < 0.3:
+    return CapacityState.AlmostNone
   else:
-    # Normal operation - queue all messages
-    case priority:
-    of Critical:
-      manager.criticalQueue.addLast(queuedMsg)
-    of Normal:
-      manager.normalQueue.addLast(queuedMsg)
-    of Optional:
-      manager.optionalQueue.addLast(queuedMsg)
+    return CapacityState.Normal
 
-proc getNextMessage[T: Serializable](manager: RateLimitManager[T]): QueuedMessage[T] =
-  # Priority order: Critical -> Normal -> Optional
-  if manager.criticalQueue.len > 0:
-    return manager.criticalQueue.popFirst()
-  elif manager.normalQueue.len > 0:
-    return manager.normalQueue.popFirst()
-  elif manager.optionalQueue.len > 0:
-    return manager.optionalQueue.popFirst()
-  else:
-    raise newException(ValueError, "No messages in queue")
+proc passToSender[T: Serializable](
+    manager: RateLimitManager[T],
+    msgs: seq[tuple[msgId: string, msg: T]],
+    now: Moment,
+    priority: Priority,
+): Future[SendResult] {.async.} =
+  let count = msgs.len
+  let capacity = manager.bucket.tryConsume(count, now)
+  if not capacity:
+    case priority
+    of Priority.Critical:
+      manager.queueCritical.addLast(msgs)
+      return SendResult.Enqueued
+    of Priority.Normal:
+      manager.queueNormal.addLast(msgs)
+      return SendResult.Enqueued
+    of Priority.Optional:
+      return SendResult.Dropped
+  await manager.sender(msgs)
+  return SendResult.PassedToSender
 
-proc hasMessages[T: Serializable](manager: RateLimitManager[T]): bool =
-  manager.criticalQueue.len > 0 or manager.normalQueue.len > 0 or manager.optionalQueue.len > 0
-
-proc sendLoop*[T: Serializable](manager: RateLimitManager[T]): Future[void] {.async.} =
-  manager.isRunning = true
-  
-  while manager.isRunning:
-    try:
-      manager.updateEpochIfNeeded()
-      
-      while manager.hasMessages() and manager.currentCount < manager.messageCount:
-        let msg = manager.getNextMessage()
-        
-        try:
-          let sent = await manager.sender(msg.messageId, msg.msg)
-          if sent:
-            manager.currentCount += 1
-          else:
-            # Re-queue failed message at beginning of appropriate queue
-            case msg.priority:
-            of Critical:
-              manager.criticalQueue.addFirst(msg)
-            of Normal:
-              manager.normalQueue.addFirst(msg)
-            of Optional:
-              manager.optionalQueue.addFirst(msg)
-            break  # Stop trying to send more messages if one fails
-        except:
-          # Re-queue on exception
-          case msg.priority:
-          of Critical:
-            manager.criticalQueue.addFirst(msg)
-          of Normal:
-            manager.normalQueue.addFirst(msg)
-          of Optional:
-            manager.optionalQueue.addFirst(msg)
-          break
-        
-        # Small delay between messages TODO not sure if needed
-        await sleepAsync(chronos.milliseconds(10))
-      
-      # Wait before next processing cycle TODO not completely sure if this is the way
-      await sleepAsync(chronos.milliseconds(100))
-    except CancelledError:
+proc processCriticalQueue[T: Serializable](
+    manager: RateLimitManager[T], now: Moment
+): Future[void] {.async.} =
+  while manager.queueCritical.len > 0:
+    let msgs = manager.queueCritical.popFirst()
+    let capacityState = manager.getCapacityState(now, msgs.len)
+    if capacityState == CapacityState.Normal:
+      discard await manager.passToSender(msgs, now, Priority.Critical)
+    elif capacityState == CapacityState.AlmostNone:
+      discard await manager.passToSender(msgs, now, Priority.Critical)
+    else:
+      # add back to critical queue
+      manager.queueCritical.addFirst(msgs)
       break
-    except:
-      await sleepAsync(chronos.seconds(1))  # Wait longer on error
 
-proc start*[T: Serializable](manager: RateLimitManager[T]): Future[void] {.async.} =
-  if not manager.isRunning:
-    manager.sendTask = manager.sendLoop()
+proc processNormalQueue[T: Serializable](
+    manager: RateLimitManager[T], now: Moment
+): Future[void] {.async.} =
+  while manager.queueNormal.len > 0:
+    let msgs = manager.queueNormal.popFirst()
+    let capacityState = manager.getCapacityState(now, msgs.len)
+    if capacityState == CapacityState.Normal:
+      discard await manager.passToSender(msgs, now, Priority.Normal)
+    else:
+      # add back to critical queue
+      manager.queueNormal.addFirst(msgs)
+      break
 
-proc stop*[T: Serializable](manager: RateLimitManager[T]): Future[void] {.async.} =
-  if manager.isRunning:
-    manager.isRunning = false
-    if not manager.sendTask.isNil:
-      manager.sendTask.cancelSoon()
-      try:
-        await manager.sendTask
-      except CancelledError:
-        discard
+proc sendOrEnqueue*[T: Serializable](
+    manager: RateLimitManager[T],
+    msgs: seq[tuple[msgId: string, msg: T]],
+    priority: Priority,
+    now: Moment = Moment.now(),
+): Future[SendResult] {.async.} =
+  let (_, budgetCap) = manager.bucket.getAvailableCapacity(now)
+  if msgs.len.float / budgetCap.float >= 0.3:
+    # drop batch if it's too large to avoid starvation
+    return SendResult.DroppedBatchTooLarge
 
-proc getQueueStatus*[T: Serializable](manager: RateLimitManager[T]): tuple[critical: int, normal: int, optional: int, total: int] =
-  (
-    critical: manager.criticalQueue.len,
-    normal: manager.normalQueue.len,
-    optional: manager.optionalQueue.len,
-    total: manager.criticalQueue.len + manager.normalQueue.len + manager.optionalQueue.len
-  )
+  let capacityState = manager.getCapacityState(now, msgs.len)
+  case capacityState
+  of CapacityState.Normal:
+    return await manager.passToSender(msgs, now, priority)
+  of CapacityState.AlmostNone:
+    case priority
+    of Priority.Critical:
+      return await manager.passToSender(msgs, now, priority)
+    of Priority.Normal:
+      manager.queueNormal.addLast(msgs)
+      return SendResult.Enqueued
+    of Priority.Optional:
+      return SendResult.Dropped
+  of CapacityState.None:
+    case priority
+    of Priority.Critical:
+      manager.queueCritical.addLast(msgs)
+      return SendResult.Enqueued
+    of Priority.Normal:
+      manager.queueNormal.addLast(msgs)
+      return SendResult.Enqueued
+    of Priority.Optional:
+      return SendResult.Dropped
 
-proc getCurrentQuota*[T: Serializable](manager: RateLimitManager[T]): tuple[total: int, used: int, remaining: int] =
-  (
-    total: manager.messageCount,
-    used: manager.currentCount,
-    remaining: max(0, manager.messageCount - manager.currentCount)
-  )
+proc getEnqueued*[T: Serializable](
+    manager: RateLimitManager[T]
+): tuple[
+  critical: seq[tuple[msgId: string, msg: T]], normal: seq[tuple[msgId: string, msg: T]]
+] =
+  var criticalMsgs: seq[tuple[msgId: string, msg: T]]
+  var normalMsgs: seq[tuple[msgId: string, msg: T]]
+
+  for batch in manager.queueCritical:
+    criticalMsgs.add(batch)
+
+  for batch in manager.queueNormal:
+    normalMsgs.add(batch)
+
+  return (criticalMsgs, normalMsgs)
+
+proc start*[T: Serializable](
+    manager: RateLimitManager[T],
+    nowProvider: proc(): Moment {.gcsafe.} = proc(): Moment {.gcsafe.} =
+      Moment.now(),
+): Future[void] {.async.} =
+  manager.running = true
+  while manager.running:
+    try:
+      let now = nowProvider()
+      await manager.processCriticalQueue(now)
+      await manager.processNormalQueue(now)
+
+      # configurable sleep duration for processing queued messages
+      await sleepAsync(manager.sleepDuration)
+    except Exception as e:
+      echo "Error in queue processing: ", e.msg
+      await sleepAsync(manager.sleepDuration)
+
+proc stop*[T: Serializable](manager: RateLimitManager[T]) =
+  manager.running = false
+
+func `$`*[T: Serializable](b: RateLimitManager[T]): string {.inline.} =
+  if isNil(b):
+    return "nil"
+  return
+    "RateLimitManager(running: " & $b.running & ", critical: " & $b.queueCritical.len &
+    ", normal: " & $b.queueNormal.len & ")"
