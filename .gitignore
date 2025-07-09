@@ -18,3 +18,5 @@ nimcache/
 # Compiled files
 chat_sdk/*
 !*.nim
+apps/*
+!*.nim

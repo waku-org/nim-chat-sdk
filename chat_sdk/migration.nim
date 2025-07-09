@@ -1,5 +1,6 @@
-import os, osproc, sequtils, algorithm
+import os, sequtils, algorithm
 import db_connector/db_sqlite
+import chronicles
 
 proc ensureMigrationTable(db: DbConn) =
   db.exec(sql"""
@@ -18,23 +19,16 @@ proc markMigrationRun(db: DbConn, filename: string) =
   db.exec(sql"INSERT INTO schema_migrations (filename) VALUES (?)", filename)
 
 proc runMigrations*(db: DbConn, dir = "migrations") =
+  info "Migration process starting up"
   ensureMigrationTable(db)
   let files = walkFiles(dir / "*.sql").toSeq().sorted()
   for file in files:
     if hasMigrationRun(db, file):
-      echo "Already applied: ", file
+      info "Migration already applied", file
+      info "..."
     else:
-      echo "Applying: ", file
+      info "Applying migration", file
+      info "..."
       let sql = readFile(file)
       db.exec(sql(sql))
       markMigrationRun(db, file)
-
-proc main() =
-  let db = open("test.db", "", "", "")
-  try:
-    runMigrations(db)
-  finally:
-    db.close()
-
-when isMainModule:
-  main()
