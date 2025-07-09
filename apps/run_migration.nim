@@ -3,10 +3,10 @@ import chat_sdk/migration
 
 proc main() =
   let db = open("test.db", "", "", "")
-  try:
-    runMigrations(db)
-  finally:
+  defer:
     db.close()
+  
+  runMigrations(db)
 
 when isMainModule:
   main()
