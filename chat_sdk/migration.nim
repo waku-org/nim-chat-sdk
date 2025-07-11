@@ -25,10 +25,8 @@ proc runMigrations*(db: DbConn, dir = "migrations") =
   for file in files:
     if hasMigrationRun(db, file):
       info "Migration already applied", file
-      info "..."
     else:
       info "Applying migration", file
-      info "..."
       let sql = readFile(file)
       db.exec(sql(sql))
       markMigrationRun(db, file)
