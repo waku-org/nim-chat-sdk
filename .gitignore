@@ -23,5 +23,7 @@ chat_sdk/*
 !*.nim
 apps/*
 !*.nim
+tests/*
+!*.nim
 nimble.develop
 nimble.paths
