@@ -1,7 +1,7 @@
 import math, times, sequtils, strutils, options
-import nimcrypto # For Keccak256 hashing
+import nimcrypto
 import results
-import leopard # Import nim-leopard for Reed-Solomon
+import leopard
 import chronicles
 
 # External dependencies (still needed)
@@ -196,8 +196,7 @@ proc segmentMessageInternal(newMessage: WakuNewMessage, segmentSize: int): Resul
 
   return ok(segmentMessages)
 
-# Handle SegmentationLayerV2 (updated with nim-leopard)
-proc handleSegmentationLayerV2*(s: MessageSender, message: var StatusMessage): Result[void, string] =
+proc handleSegmentationLayer*(s: MessageSender, message: var StatusMessage): Result[void, string] =
   logScope:
     site = "handleSegmentationLayerV2"
     hash = message.transportLayer.hash.toHex
@@ -303,10 +302,6 @@ proc handleSegmentationLayerV2*(s: MessageSender, message: var StatusMessage): R
   message.transportLayer.payload = entirePayload
   return ok()
 
-# Other procs (unchanged)
-proc handleSegmentationLayerV1*(s: MessageSender, message: StatusMessage): Result[void, string] =
-  # Same as previous translation
-  discard
 
 proc cleanupSegments*(s: MessageSender): Result[void, string] =
   # Same as previous translation
