@@ -7,7 +7,9 @@ license = "MIT"
 srcDir = "src"
 
 ### Dependencies
-requires "nim >= 2.2.4", "chronicles", "chronos", "db_connector", "waku"
+requires "nim >= 2.2.4",
+  "chronicles", "chronos", "db_connector",
+  "https://github.com/waku-org/token_bucket.git"
 
 task buildSharedLib, "Build shared library for C bindings":
   exec "nim c --mm:refc --app:lib --out:../library/c-bindings/libchatsdk.so chat_sdk/chat_sdk.nim"

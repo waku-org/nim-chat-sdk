@@ -1,5 +1,6 @@
 import testutils/unittests
 import ../ratelimit/rate_limit_manager
+import ../ratelimit/store/memory
 import chronos
 
 # Implement the Serializable concept for string
@@ -22,8 +23,9 @@ suite "Queue RateLimitManager":
 
   asyncTest "sendOrEnqueue - immediate send when capacity available":
     ## Given
-    let manager = RateLimitManager[string].new(
-      mockSender, capacity = 10, duration = chronos.milliseconds(100)
+    let store: MemoryRateLimitStore = MemoryRateLimitStore.new()
+    let manager = await RateLimitManager[string, MemoryRateLimitStore].new(
+      store, mockSender, capacity = 10, duration = chronos.milliseconds(100)
     )
     let testMsg = "Hello World"
 
@@ -40,8 +42,9 @@ suite "Queue RateLimitManager":
 
   asyncTest "sendOrEnqueue - multiple messages":
     ## Given
-    let manager = RateLimitManager[string].new(
-      mockSender, capacity = 10, duration = chronos.milliseconds(100)
+    let store = MemoryRateLimitStore.new()
+    let manager = await RateLimitManager[string, MemoryRateLimitStore].new(
+      store, mockSender, capacity = 10, duration = chronos.milliseconds(100)
     )
 
     ## When
@@ -60,7 +63,9 @@ suite "Queue RateLimitManager":
 
   asyncTest "start and stop - drop large batch":
     ## Given
-    let manager = RateLimitManager[string].new(
+    let store = MemoryRateLimitStore.new()
+    let manager = await RateLimitManager[string, MemoryRateLimitStore].new(
+      store,
       mockSender,
       capacity = 2,
       duration = chronos.milliseconds(100),
@@ -75,7 +80,9 @@ suite "Queue RateLimitManager":
 
   asyncTest "enqueue - enqueue critical only when exceeded":
     ## Given
-    let manager = RateLimitManager[string].new(
+    let store = MemoryRateLimitStore.new()
+    let manager = await RateLimitManager[string, MemoryRateLimitStore].new(
+      store,
       mockSender,
       capacity = 10,
       duration = chronos.milliseconds(100),
@@ -123,7 +130,9 @@ suite "Queue RateLimitManager":
 
   asyncTest "enqueue - enqueue normal on 70% capacity":
     ## Given
-    let manager = RateLimitManager[string].new(
+    let store = MemoryRateLimitStore.new()
+    let manager = await RateLimitManager[string, MemoryRateLimitStore].new(
+      store,
       mockSender,
       capacity = 10,
       duration = chronos.milliseconds(100),
@@ -174,7 +183,9 @@ suite "Queue RateLimitManager":
 
   asyncTest "enqueue - process queued messages":
     ## Given
-    let manager = RateLimitManager[string].new(
+    let store = MemoryRateLimitStore.new()
+    let manager = await RateLimitManager[string, MemoryRateLimitStore].new(
+      store,
       mockSender,
       capacity = 10,
       duration = chronos.milliseconds(200),

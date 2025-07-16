@@ -25,5 +25,7 @@ apps/*
 !*.nim
 tests/*
 !*.nim
+ratelimit/*
+!*.nim
 nimble.develop
 nimble.paths
