@@ -182,7 +182,7 @@ proc start*[T: Serializable](
     nowProvider: proc(): Moment {.gcsafe.} = proc(): Moment {.gcsafe.} =
       Moment.now(),
 ) {.async.} =
-  manager.pxQueueHandleLoop = manager.startQueueHandleLoop(nowProvider)
+  manager.pxQueueHandleLoop = manager.queueHandleLoop(nowProvider)
 
 proc stop*[T: Serializable](manager: RateLimitManager[T]) {.async.} =
   if not isNil(manager.pxQueueHandleLoop):
