@@ -1,5 +1,4 @@
 import std/[times, deques, options]
-# import ./token_bucket
 import waku/common/rate_limit/token_bucket
 import chronos
 
@@ -19,34 +18,35 @@ type
     Critical = 0
     Normal = 1
     Optional = 2
-  MsgIdMsg = tuple[msgId: string, msg: T]
+
   Serializable* =
     concept x
         x.toBytes() is seq[byte]
 
-  MessageSender*[T: Serializable] =
-    proc(msgs: seq[tuple[msgId: string, msg: T]]) {.async.}
+  MsgIdMsg[T: Serializable] = tuple[msgId: string, msg: T]
+
+  MessageSender*[T: Serializable] = proc(msgs: seq[MsgIdMsg[T]]) {.async.}
 
   RateLimitManager*[T: Serializable] = ref object
     bucket: TokenBucket
     sender: MessageSender[T]
-    running: bool
-    queueCritical: Deque[tuple[msgId: string, msg: T]]
-    queueNormal: Deque[seq[tuple[msgId: string, msg: T]]]
+    queueCritical: Deque[seq[MsgIdMsg[T]]]
+    queueNormal: Deque[seq[MsgIdMsg[T]]]
     sleepDuration: chronos.Duration
+    pxQueueHandleLoop: Future[void]
 
 proc new*[T: Serializable](
+    M: type[RateLimitManager[T]],
     sender: MessageSender[T],
     capacity: int = 100,
     duration: chronos.Duration = chronos.minutes(10),
     sleepDuration: chronos.Duration = chronos.milliseconds(1000),
-): RateLimitManager[T] =
-  RateLimitManager[T](
+): M =
+  M(
     bucket: TokenBucket.newStrict(capacity, duration),
     sender: sender,
-    running: false,
-    queueCritical: Deque[seq[tuple[msgId: string, msg: T]]](),
-    queueNormal: Deque[seq[tuple[msgId: string, msg: T]]](),
+    queueCritical: Deque[seq[MsgIdMsg[T]]](),
+    queueNormal: Deque[seq[MsgIdMsg[T]]](),
     sleepDuration: sleepDuration,
   )
 
@@ -65,7 +65,7 @@ proc getCapacityState[T: Serializable](
 
 proc passToSender[T: Serializable](
     manager: RateLimitManager[T],
-    msgs: seq[tuple[msgId: string, msg: T]],
+    msgs: seq[MsgIdMsg[T]],
     now: Moment,
     priority: Priority,
 ): Future[SendResult] {.async.} =
@@ -114,7 +114,7 @@ proc processNormalQueue[T: Serializable](
 
 proc sendOrEnqueue*[T: Serializable](
     manager: RateLimitManager[T],
-    msgs: seq[tuple[msgId: string, msg: T]],
+    msgs: seq[MsgIdMsg[T]],
     priority: Priority,
     now: Moment = Moment.now(),
 ): Future[SendResult] {.async.} =
@@ -149,11 +149,9 @@ proc sendOrEnqueue*[T: Serializable](
 
 proc getEnqueued*[T: Serializable](
     manager: RateLimitManager[T]
-): tuple[
-  critical: seq[tuple[msgId: string, msg: T]], normal: seq[tuple[msgId: string, msg: T]]
-] =
-  var criticalMsgs: seq[tuple[msgId: string, msg: T]]
-  var normalMsgs: seq[tuple[msgId: string, msg: T]]
+): tuple[critical: seq[MsgIdMsg[T]], normal: seq[MsgIdMsg[T]]] =
+  var criticalMsgs: seq[MsgIdMsg[T]]
+  var normalMsgs: seq[MsgIdMsg[T]]
 
   for batch in manager.queueCritical:
     criticalMsgs.add(batch)
@@ -163,30 +161,36 @@ proc getEnqueued*[T: Serializable](
 
   return (criticalMsgs, normalMsgs)
 
-proc start*[T: Serializable](
+proc startQueueHandleLoop*[T: Serializable](
     manager: RateLimitManager[T],
     nowProvider: proc(): Moment {.gcsafe.} = proc(): Moment {.gcsafe.} =
       Moment.now(),
 ) {.async.} =
-  manager.running = true
   while true:
     try:
       let now = nowProvider()
       await manager.processCriticalQueue(now)
       await manager.processNormalQueue(now)
-
-      # configurable sleep duration for processing queued messages
     except Exception as e:
       echo "Error in queue processing: ", e.msg
 
+    # configurable sleep duration for processing queued messages
     await sleepAsync(manager.sleepDuration)
 
-proc stop*[T: Serializable](manager: RateLimitManager[T]) =
-  manager.running = false
+proc start*[T: Serializable](
+    manager: RateLimitManager[T],
+    nowProvider: proc(): Moment {.gcsafe.} = proc(): Moment {.gcsafe.} =
+      Moment.now(),
+) {.async.} =
+  manager.pxQueueHandleLoop = manager.startQueueHandleLoop(nowProvider)
+
+proc stop*[T: Serializable](manager: RateLimitManager[T]) {.async.} =
+  if not isNil(manager.pxQueueHandleLoop):
+    await manager.pxQueueHandleLoop.cancelAndWait()
 
 func `$`*[T: Serializable](b: RateLimitManager[T]): string {.inline.} =
   if isNil(b):
     return "nil"
   return
-    "RateLimitManager(running: " & $b.running & ", critical: " & $b.queueCritical.len &
-    ", normal: " & $b.queueNormal.len & ")"
+    "RateLimitManager(critical: " & $b.queueCritical.len & ", normal: " &
+    $b.queueNormal.len & ")"

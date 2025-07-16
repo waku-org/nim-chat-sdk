@@ -1,9 +1,6 @@
-{.used.}
-
 import testutils/unittests
-import ../ratelimit/ratelimit
+import ../ratelimit/rate_limit_manager
 import chronos
-import strutils
 
 # Implement the Serializable concept for string
 proc toBytes*(s: string): seq[byte] =
@@ -25,7 +22,7 @@ suite "Queue RateLimitManager":
 
   asyncTest "sendOrEnqueue - immediate send when capacity available":
     ## Given
-    let manager = newRateLimitManager[string](
+    let manager = RateLimitManager[string].new(
       mockSender, capacity = 10, duration = chronos.milliseconds(100)
     )
     let testMsg = "Hello World"
@@ -43,7 +40,7 @@ suite "Queue RateLimitManager":
 
   asyncTest "sendOrEnqueue - multiple messages":
     ## Given
-    let manager = newRateLimitManager[string](
+    let manager = RateLimitManager[string].new(
       mockSender, capacity = 10, duration = chronos.milliseconds(100)
     )
 
@@ -61,40 +58,9 @@ suite "Queue RateLimitManager":
       sentMessages[1].msgId == "msg2"
       sentMessages[1].msg == "Second"
 
-  asyncTest "start and stop - basic functionality":
-    ## Given
-    let manager = newRateLimitManager[string](
-      mockSender,
-      capacity = 10,
-      duration = chronos.milliseconds(100),
-      sleepDuration = chronos.milliseconds(50),
-    )
-
-    ## When - start the manager
-    let startFut = manager.start()
-
-    # Give it some time to start
-    await sleepAsync(chronos.milliseconds(20))
-
-    ## Then - manager should be running (check via string representation)
-    check:
-      "running: true" in $manager
-      not startFut.finished() # should still be running
-
-    ## When - stop the manager
-    manager.stop()
-
-    # Give it time to stop (should happen within one sleep cycle)
-    await sleepAsync(chronos.milliseconds(60))
-
-    ## Then - manager should be stopped
-    check:
-      "running: false" in $manager
-      startFut.finished() # should have completed
-
   asyncTest "start and stop - drop large batch":
     ## Given
-    let manager = newRateLimitManager[string](
+    let manager = RateLimitManager[string].new(
       mockSender,
       capacity = 2,
       duration = chronos.milliseconds(100),
@@ -109,17 +75,19 @@ suite "Queue RateLimitManager":
 
   asyncTest "enqueue - enqueue critical only when exceeded":
     ## Given
-    let manager = newRateLimitManager[string](
+    let manager = RateLimitManager[string].new(
       mockSender,
       capacity = 10,
       duration = chronos.milliseconds(100),
       sleepDuration = chronos.milliseconds(100),
     )
     var now = Moment.now()
-    let startFut = manager.start(
+    await manager.start(
       nowProvider = proc(): Moment =
         now
     )
+    defer:
+      await manager.stop()
 
     let r1 = await manager.sendOrEnqueue(@[("msg1", "1")], Critical, now)
     let r2 = await manager.sendOrEnqueue(@[("msg2", "2")], Critical, now)
@@ -153,27 +121,21 @@ suite "Queue RateLimitManager":
       normal.len == 0
       critical[0].msgId == "msg11"
 
-    # Give it time to stop
-    manager.stop()
-    await sleepAsync(chronos.milliseconds(150))
-    ## Then - should be stopped
-    check:
-      "running: false" in $manager
-      startFut.finished()
-
   asyncTest "enqueue - enqueue normal on 70% capacity":
     ## Given
-    let manager = newRateLimitManager[string](
+    let manager = RateLimitManager[string].new(
       mockSender,
       capacity = 10,
       duration = chronos.milliseconds(100),
       sleepDuration = chronos.milliseconds(100),
     )
     var now = Moment.now()
-    let startFut = manager.start(
+    await manager.start(
       nowProvider = proc(): Moment =
         now
     )
+    defer:
+      await manager.stop()
 
     let r1 = await manager.sendOrEnqueue(@[("msg1", "1")], Normal, now)
     let r2 = await manager.sendOrEnqueue(@[("msg2", "2")], Normal, now)
@@ -210,17 +172,9 @@ suite "Queue RateLimitManager":
       normal[1].msgId == "msg9"
       normal[2].msgId == "msg10"
 
-    # Give it time to stop
-    manager.stop()
-    await sleepAsync(chronos.milliseconds(150))
-    ## Then - should be stopped
-    check:
-      "running: false" in $manager
-      startFut.finished()
-
   asyncTest "enqueue - process queued messages":
     ## Given
-    let manager = newRateLimitManager[string](
+    let manager = RateLimitManager[string].new(
       mockSender,
       capacity = 10,
       duration = chronos.milliseconds(200),
@@ -231,10 +185,12 @@ suite "Queue RateLimitManager":
 
     var now = Moment.now()
     var nowRef = MomentRef(value: now)
-    let startFut = manager.start(
+    await manager.start(
       nowProvider = proc(): Moment =
         return nowRef.value
     )
+    defer:
+      await manager.stop()
 
     let r1 = await manager.sendOrEnqueue(@[("1", "val_1")], Normal, now)
     let r2 = await manager.sendOrEnqueue(@[("2", "val_2")], Normal, now)
@@ -301,11 +257,3 @@ suite "Queue RateLimitManager":
       sentMessages[11].msgId == "8"
       sentMessages[12].msgId == "9"
       sentMessages[13].msgId == "10"
-
-    # Give it time to stop
-    manager.stop()
-    await sleepAsync(chronos.milliseconds(250))
-    ## Then - should be stopped
-    check:
-      "running: false" in $manager
-      startFut.finished()
