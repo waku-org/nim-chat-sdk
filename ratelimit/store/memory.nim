@@ -4,18 +4,18 @@ import chronos
 
 # Memory Implementation
 type MemoryRateLimitStore* = ref object
-  bucketState: BucketState
+  bucketState: Option[BucketState]
 
-proc newMemoryRateLimitStore*(): MemoryRateLimitStore =
-  result = MemoryRateLimitStore()
+proc new*(T: type[MemoryRateLimitStore]): T =
+  return T(bucketState: none(BucketState))
 
 proc saveBucketState*(
     store: MemoryRateLimitStore, bucketState: BucketState
 ): Future[bool] {.async.} =
-  store.bucketState = bucketState
+  store.bucketState = some(bucketState)
   return true
 
 proc loadBucketState*(
     store: MemoryRateLimitStore
 ): Future[Option[BucketState]] {.async.} =
-  return some(store.bucketState)
+  return store.bucketState

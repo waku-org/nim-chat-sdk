@@ -7,7 +7,7 @@ type
     budgetCap*: int
     lastTimeFull*: Moment
 
-  RateLimitStoreConcept* =
+  RateLimitStore* =
     concept s
         s.saveBucketState(BucketState) is Future[bool]
         s.loadBucketState() is Future[Option[BucketState]]
