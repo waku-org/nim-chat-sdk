@@ -2,28 +2,37 @@ import testutils/unittests
 import ../ratelimit/store/sqlite
 import ../ratelimit/store/store
 import chronos
+import db_connector/db_sqlite
+import ../chat_sdk/migration
+import std/[options, os]
 
 suite "SqliteRateLimitStore Tests":
-  asyncTest "newSqliteRateLimitStore - creates store with default values":
-    ## Given & When
-    let now = Moment.now()
-    let store = newSqliteRateLimitStore()
-    defer:
-      store.close()
+  setup:
+    let db = open("test-ratelimit.db", "", "", "")
+    runMigrations(db)
+
+  teardown:
+    if db != nil:
+      db.close()
+    if fileExists("test-ratelimit.db"):
+      removeFile("test-ratelimit.db")
+
+  asyncTest "newSqliteRateLimitStore - empty state":
+    ## Given
+    let store = newSqliteRateLimitStore(db)
+
+    ## When
+    let loadedState = await store.loadBucketState()
 
     ## Then
-    let bucketState = await store.loadBucketState()
-    check bucketState.budget == 10
-    check bucketState.budgetCap == 10
-    check bucketState.lastTimeFull.epochSeconds() == now.epochSeconds()
+    check loadedState.isNone()
 
   asyncTest "saveBucketState and loadBucketState - state persistence":
     ## Given
-    let now = Moment.now()
-    let store = newSqliteRateLimitStore()
-    defer:
-      store.close()
+    let store = newSqliteRateLimitStore(db)
 
+    let now = Moment.now()
+    echo "now: ", now.epochSeconds()
     let newBucketState = BucketState(budget: 5, budgetCap: 20, lastTimeFull: now)
 
     ## When
@@ -32,7 +41,8 @@ suite "SqliteRateLimitStore Tests":
 
     ## Then
     check saveResult == true
-    check loadedState.budget == newBucketState.budget
-    check loadedState.budgetCap == newBucketState.budgetCap
-    check loadedState.lastTimeFull.epochSeconds() ==
+    check loadedState.isSome()
+    check loadedState.get().budget == newBucketState.budget
+    check loadedState.get().budgetCap == newBucketState.budgetCap
+    check loadedState.get().lastTimeFull.epochSeconds() ==
       newBucketState.lastTimeFull.epochSeconds()
