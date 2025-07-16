@@ -65,7 +65,7 @@ proc getCapacityState[T: Serializable](
 
 proc passToSender[T: Serializable](
     manager: RateLimitManager[T],
-    msgs: seq[MsgIdMsg[T]],
+    msgs: sink seq[MsgIdMsg[T]],
     now: Moment,
     priority: Priority,
 ): Future[SendResult] {.async.} =
