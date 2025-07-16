@@ -1,5 +1,3 @@
-{.used.}
-
 import testutils/unittests
 import ../ratelimit/store/sqlite
 import ../ratelimit/store/store
