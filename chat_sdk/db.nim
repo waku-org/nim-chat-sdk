@@ -3,11 +3,11 @@ import results
 import db_connector/db_sqlite
 import db_models
 
-type MessageSegmentsPersistence = object
+type SegmentationPersistence* = object
   db: DbConn
 
 proc removeMessageSegmentsOlderThan*(
-    self: MessageSegmentsPersistence, timestamp: int64
+    self: SegmentationPersistence, timestamp: int64
 ): Result[void, string] =
   try:
     self.db.exec(sql"DELETE FROM message_segments WHERE timestamp < ?", timestamp)
@@ -16,7 +16,7 @@ proc removeMessageSegmentsOlderThan*(
     err("remove message segments with error: " & e.msg)
 
 proc removeMessageSegmentsCompletedOlderThan*(
-    self: MessageSegmentsPersistence, timestamp: int64
+    self: SegmentationPersistence, timestamp: int64
 ): Result[void, string] =
   try:
     self.db.exec(
@@ -27,7 +27,7 @@ proc removeMessageSegmentsCompletedOlderThan*(
     err("remove message segments completed with error: " & e.msg)
 
 proc isMessageAlreadyCompleted*(
-    self: MessageSegmentsPersistence, hash: seq[byte]
+    self: SegmentationPersistence, hash: seq[byte]
 ): Result[bool, string] =
   try:
     let row = self.db.getRow(
@@ -41,7 +41,7 @@ proc isMessageAlreadyCompleted*(
     err("check message already completed with error: " & e.msg)
 
 proc saveMessageSegment*(
-    self: MessageSegmentsPersistence,
+    self: SegmentationPersistence,
     segment: SegmentMessage,
     sigPubKeyBlob: seq[byte],
     timestamp: int64,
@@ -66,7 +66,7 @@ proc saveMessageSegment*(
   except DbError as e:
     err("save message segments with error: " & e.msg)
 
-proc getMessageSegments*(self: MessageSegmentsPersistence, hash: seq[byte], sigPubKeyBlob: seq[byte]): Result[seq[SegmentMessage], string] =
+proc getMessageSegments*(self: SegmentationPersistence, hash: seq[byte], sigPubKeyBlob: seq[byte]): Result[seq[SegmentMessage], string] =
   var segments = newSeq[SegmentMessage]()
   let query = sql"""
     SELECT
@@ -97,7 +97,7 @@ proc getMessageSegments*(self: MessageSegmentsPersistence, hash: seq[byte], sigP
     return err("get Message Segments with error: " & e.msg)
 
 proc completeMessageSegments*(
-  self: MessageSegmentsPersistence,
+  self: SegmentationPersistence,
   hash: seq[byte],
   sigPubKeyBlob: seq[byte],
   timestamp: int64
