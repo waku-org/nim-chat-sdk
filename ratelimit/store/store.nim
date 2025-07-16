@@ -1,4 +1,4 @@
-import std/[times, deques]
+import std/[times, deques, options]
 import chronos
 
 type
@@ -10,4 +10,4 @@ type
   RateLimitStoreConcept* =
     concept s
         s.saveBucketState(BucketState) is Future[bool]
-        s.loadBucketState() is Future[BucketState]
+        s.loadBucketState() is Future[Option[BucketState]]

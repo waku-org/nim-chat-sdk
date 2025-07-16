@@ -1,4 +1,4 @@
-import std/times
+import std/[times, options]
 import ./store
 import chronos
 
@@ -8,8 +8,6 @@ type MemoryRateLimitStore* = ref object
 
 proc newMemoryRateLimitStore*(): MemoryRateLimitStore =
   result = MemoryRateLimitStore()
-  result.bucketState =
-    BucketState(budget: 10, budgetCap: 10, lastTimeFull: Moment.now())
 
 proc saveBucketState*(
     store: MemoryRateLimitStore, bucketState: BucketState
@@ -17,5 +15,7 @@ proc saveBucketState*(
   store.bucketState = bucketState
   return true
 
-proc loadBucketState*(store: MemoryRateLimitStore): Future[BucketState] {.async.} =
-  return store.bucketState
+proc loadBucketState*(
+    store: MemoryRateLimitStore
+): Future[Option[BucketState]] {.async.} =
+  return some(store.bucketState)
