@@ -8,16 +8,16 @@ type
     AlmostNone
     None
 
-  SendResult* = enum
-    PassedToSender = 0
-    Enqueued = 1
-    Dropped = 2
-    DroppedBatchTooLarge = 3
+  SendResult* {.pure.} = enum
+    PassedToSender
+    Enqueued
+    Dropped
+    DroppedBatchTooLarge
 
-  Priority* = enum
-    Critical = 0
-    Normal = 1
-    Optional = 2
+  Priority* {.pure.} = enum
+    Critical
+    Normal
+    Optional
 
   Serializable* =
     concept x
