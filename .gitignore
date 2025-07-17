@@ -1,3 +1,6 @@
+# IDE
+.vscode/
+
 # Nim
 nimcache/
 *.exe
@@ -20,3 +23,5 @@ chat_sdk/*
 !*.nim
 apps/*
 !*.nim
+nimble.develop
+nimble.paths
