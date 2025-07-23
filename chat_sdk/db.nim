@@ -47,7 +47,6 @@ proc saveMessageSegment*(
     sigPubKeyBlob: seq[byte],
     timestamp: int64,
 ): Result[void, string] =
-  echo "size.....", segment.payload.len
   try:
     self.db.exec(
       sql"""
@@ -70,8 +69,6 @@ proc saveMessageSegment*(
       segment.entireMessageHash.toHex, sigPubKeyBlob, segment.index
     )
     let payloadBytes = nimcrypto.fromHex(storedPayload)
-    # let lenBytes = payloadBytes.get()
-    echo "Stored payload length: ", payloadBytes.len
     
     ok()
   except DbError as e:
@@ -102,7 +99,6 @@ proc getMessageSegments*(self: SegmentationPersistence, hash: seq[byte], sigPubK
         paritySegmentsCount: uint32(parseInt(row[4])),
         payload: nimcrypto.fromHex(row[5])
       )
-      echo "read size.....", segment.payload.len
       segments.add(segment)
     return ok(segments)
   except CatchableError as e:

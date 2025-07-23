@@ -118,12 +118,9 @@ suite "message Segmentation":
         let chunk = Chunk(payload: testPayload)
         sender.segmentSize = int(ceil(testPayload.len.float / tc.segmentsCount.float))
         let segmentedMessagesRes = sender.segmentMessage(chunk)
-        echo "segmentedMessagesRes: ", segmentedMessagesRes
         require(segmentedMessagesRes.isOk)
         let segmentedMessages = segmentedMessagesRes.get()
         check(segmentedMessages.len == tc.segmentsCount + tc.expectedParitySegmentsCount)
-
-        echo "segmet result: ", tc.segmentsCount, " ", tc.expectedParitySegmentsCount, " ", segmentedMessages.len
 
         var message = Message(
           sigPubKey: keccak256.digest("testkey").data.toSeq,
@@ -134,17 +131,9 @@ suite "message Segmentation":
         var handledSegments: seq[int] = @[]
 
         for i, segmentIndex in tc.retrievedSegments:
-          echo "i=", i, " segmentIndex=", segmentIndex
           message.payload = segmentedMessages[segmentIndex].payload
           let err = sender.handleSegmentationLayer(message)
-
-          echo "handle err: ", err
-
           handledSegments.add(segmentIndex)
-          echo "handledSegments: ", handledSegments
-
-          echo "handledSegments result: ", handledSegments.len, " ", tc.segmentsCount
-
           if handledSegments.len < tc.segmentsCount:
             check(err.isErr and err.error == ErrMessageSegmentsIncomplete)
           elif handledSegments.len == tc.segmentsCount:
