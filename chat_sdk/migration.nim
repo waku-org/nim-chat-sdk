@@ -1,4 +1,4 @@
-import os, sequtils, algorithm
+import os, sequtils, algorithm, strutils
 import db_connector/db_sqlite
 import chronicles
 
@@ -27,6 +27,16 @@ proc runMigrations*(db: DbConn, dir = "migrations") =
       info "Migration already applied", file
     else:
       info "Applying migration", file
-      let sql = readFile(file)
-      db.exec(sql(sql))
-      markMigrationRun(db, file)
+      let script = readFile(file)
+      db.exec(sql"BEGIN TRANSACTION")
+      try:
+        for stmt in script.split(";"):
+          let trimmed = stmt.strip()
+          if trimmed.len > 0:
+            db.exec(sql(trimmed))
+        
+        markMigrationRun(db, file)
+        db.exec(sql"COMMIT")
+      except:
+        db.exec(sql"ROLLBACK")
+        raise

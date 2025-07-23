@@ -2,9 +2,10 @@ import std/strutils
 import results
 import db_connector/db_sqlite
 import db_models
+import nimcrypto
 
 type SegmentationPersistence* = object
-  db: DbConn
+  db*: DbConn
 
 proc removeMessageSegmentsOlderThan*(
     self: SegmentationPersistence, timestamp: int64
@@ -46,6 +47,7 @@ proc saveMessageSegment*(
     sigPubKeyBlob: seq[byte],
     timestamp: int64,
 ): Result[void, string] =
+  echo "size.....", segment.payload.len
   try:
     self.db.exec(
       sql"""
@@ -53,15 +55,24 @@ proc saveMessageSegment*(
         hash, segment_index, segments_count, parity_segment_index, 
         parity_segments_count, sig_pub_key, payload, timestamp
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-      segment.entireMessageHash,
+      segment.entireMessageHash.toHex,
       segment.index,
       segment.segmentsCount,
       segment.paritySegmentIndex,
       segment.paritySegmentsCount,
       sigPubKeyBlob,
-      segment.payload,
+      segment.payload.toHex,
       timestamp,
     )
+
+    let storedPayload = self.db.getValue(
+      sql"SELECT payload FROM message_segments WHERE hash = ? AND sig_pub_key = ? AND segment_index = ?",
+      segment.entireMessageHash.toHex, sigPubKeyBlob, segment.index
+    )
+    let payloadBytes = nimcrypto.fromHex(storedPayload)
+    # let lenBytes = payloadBytes.get()
+    echo "Stored payload length: ", payloadBytes.len
+    
     ok()
   except DbError as e:
     err("save message segments with error: " & e.msg)
@@ -82,15 +93,16 @@ proc getMessageSegments*(self: SegmentationPersistence, hash: seq[byte], sigPubK
   """
 
   try:
-    for row in self.db.rows(query, hash, sigPubKeyBlob):
+    for row in self.db.rows(query, hash.toHex, sigPubKeyBlob):
       let segment = SegmentMessage(
-        entireMessageHash: cast[seq[byte]](row[0]),
+        entireMessageHash: nimcrypto.fromHex(row[0]),
         index: uint32(parseInt(row[1])),
         segmentsCount: uint32(parseInt(row[2])),
         paritySegmentIndex: uint32(parseInt(row[3])),
         paritySegmentsCount: uint32(parseInt(row[4])),
-        payload: cast[seq[byte]](row[5])
+        payload: nimcrypto.fromHex(row[5])
       )
+      echo "read size.....", segment.payload.len
       segments.add(segment)
     return ok(segments)
   except CatchableError as e:

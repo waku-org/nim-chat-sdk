@@ -5,49 +5,153 @@
 #
 # To run these tests, simply execute `nimble test`.
 
-import unittest, sequtils, random
+import unittest, sequtils, random, math
 import results
-import chat_sdk/segmentation  # Replace with the actual file name
+import db_connector/db_sqlite
+import nimcrypto
+import chat_sdk/segmentation
+import chat_sdk/migration
+import chat_sdk/db
 
 test "can add":
   check add2(5, 5) == 10
 
-suite "Message Segmentation":
-  let testPayload = toSeq(0..999).mapIt(byte(it))
-  let testMessage = WakuNewMessage(payload: testPayload)
-  let sender = MessageSender(
-    messaging: Messaging(maxMessageSize: 500),
-    persistence: initPersistence()
-  )
+proc newInMemoryPersistence(): SegmentationPersistence =
+  let conn = open(":memory:", "", "", "")
+  # Define the tables (same schema as expected in your app)
+  runMigrations(conn)
+  result = SegmentationPersistence(db: conn)
 
-  test "Segment and reassemble full segments":
-    let segmentResult = sender.segmentMessage(testMessage)
-    check segmentResult.isOk
-    var segments = segmentResult.get()
-    check segments.len > 0
+suite "message Segmentation":
+  var
+    sender: SegmentationHander
+    testPayload: seq[byte]
+    mockPersistence: SegmentationPersistence
 
-    # Shuffle segment order for out-of-order test
-    segments.shuffle()
+  setup:
+    # Initialize test payload (1000 bytes, each byte is its index)
+    testPayload = newSeq[byte](1024)
+    for i in 0..<1024:
+      testPayload[i] = rand(255).byte
 
-    for segment in segments:
-      var statusMsg: StatusMessage
-      statusMsg.transportLayer = TransportLayer(
-        hash: @[byte 0, 1, 2],  # Dummy hash
-        payload: segment.payload,
-        sigPubKey: @[byte 3, 4, 5]
-      )
-      let result = sender.handleSegmentationLayerV2(statusMsg)
-      discard result  # Ignore intermediate errors
+    # Setup mock persistence
+    mockPersistence = newInMemoryPersistence()
 
-    # One last run to trigger completion
-    var finalStatus: StatusMessage
-    finalStatus.transportLayer = TransportLayer(
-      hash: @[byte 0, 1, 2],
-      payload: segments[0].payload,
-      sigPubKey: @[byte 3, 4, 5]
+    # Setup sender
+    sender = SegmentationHander(
+      segmentSize: 4000, # Arbitrary size to allow segmentation
+      persistence: mockPersistence
     )
-    let finalResult = sender.handleSegmentationLayerV2(finalStatus)
-    check finalResult.isOk
+  
+  test "HandleSegmentationLayer":
+    # Define test cases (mirroring Go test cases)
+    let testCases = @[
+      (
+        name: "all segments retrieved",
+        segmentsCount: 2,
+        expectedParitySegmentsCount: 0,
+        retrievedSegments: @[0, 1],
+        retrievedParitySegments: newSeq[int](),
+        shouldSucceed: true
+      ),
+      (
+        name: "all segments retrieved out of order",
+        segmentsCount: 2,
+        expectedParitySegmentsCount: 0,
+        retrievedSegments: @[1, 0],
+        retrievedParitySegments: newSeq[int](),
+        shouldSucceed: true
+      ),
+      (
+        name: "all segments&parity retrieved",
+        segmentsCount: 8,
+        expectedParitySegmentsCount: 1,
+        retrievedSegments: @[0, 1, 2, 3, 4, 5, 6, 7, 8],
+        retrievedParitySegments: @[8],
+        shouldSucceed: true
+      ),
+      (
+        name: "all segments&parity retrieved out of order",
+        segmentsCount: 8,
+        expectedParitySegmentsCount: 1,
+        retrievedSegments: @[8, 0, 7, 1, 6, 2, 5, 3, 4],
+        retrievedParitySegments: @[8],
+        shouldSucceed: true
+      ),
+      (
+        name: "no segments retrieved",
+        segmentsCount: 2,
+        expectedParitySegmentsCount: 0,
+        retrievedSegments: @[],
+        retrievedParitySegments: newSeq[int](),
+        shouldSucceed: false
+      ),
+      (
+        name: "not all needed segments&parity retrieved",
+        segmentsCount: 8,
+        expectedParitySegmentsCount: 1,
+        retrievedSegments: @[1, 2, 8],
+        retrievedParitySegments: @[8],
+        shouldSucceed: false
+      ),
+      (
+        name: "segments&parity retrieved",
+        segmentsCount: 8,
+        expectedParitySegmentsCount: 1,
+        retrievedSegments: @[1, 2, 3, 4, 5, 6, 7, 8],
+        retrievedParitySegments: @[8],
+        shouldSucceed: true
+      ),
+      (
+        name: "segments&parity retrieved out of order",
+        segmentsCount: 16,
+        expectedParitySegmentsCount: 2,
+        retrievedSegments: @[17, 0, 16, 1, 15, 2, 14, 3, 13, 4, 12, 5, 11, 6, 10, 7],
+        retrievedParitySegments: @[16, 17],
+        shouldSucceed: true
+      )
+    ]
 
-    # Check payload restored
-    check finalStatus.transportLayer.payload == testPayload[0..<finalStatus.transportLayer.payload.len]
+    for tc in testCases:
+      test tc.name:
+        # Segment the message
+        let chunk = Chunk(payload: testPayload)
+        sender.segmentSize = int(ceil(testPayload.len.float / tc.segmentsCount.float))
+        let segmentedMessagesRes = sender.segmentMessage(chunk)
+        echo "segmentedMessagesRes: ", segmentedMessagesRes
+        require(segmentedMessagesRes.isOk)
+        let segmentedMessages = segmentedMessagesRes.get()
+        check(segmentedMessages.len == tc.segmentsCount + tc.expectedParitySegmentsCount)
+
+        echo "segmet result: ", tc.segmentsCount, " ", tc.expectedParitySegmentsCount, " ", segmentedMessages.len
+
+        var message = Message(
+          sigPubKey: keccak256.digest("testkey").data.toSeq,
+          hash: keccak256.digest(testPayload).data.toSeq
+        )
+
+        var messageRecreated = false
+        var handledSegments: seq[int] = @[]
+
+        for i, segmentIndex in tc.retrievedSegments:
+          echo "i=", i, " segmentIndex=", segmentIndex
+          message.payload = segmentedMessages[segmentIndex].payload
+          let err = sender.handleSegmentationLayer(message)
+
+          echo "handle err: ", err
+
+          handledSegments.add(segmentIndex)
+          echo "handledSegments: ", handledSegments
+
+          echo "handledSegments result: ", handledSegments.len, " ", tc.segmentsCount
+
+          if handledSegments.len < tc.segmentsCount:
+            check(err.isErr and err.error == ErrMessageSegmentsIncomplete)
+          elif handledSegments.len == tc.segmentsCount:
+            check(err.isOk)
+            check(message.payload == testPayload)
+            messageRecreated = true
+          else:
+            check(err.isErr and err.error == ErrMessageSegmentsAlreadyCompleted)
+
+        check(messageRecreated == tc.shouldSucceed)

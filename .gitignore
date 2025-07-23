@@ -20,8 +20,10 @@ nimcache/
 
 # Compiled files
 chat_sdk/*
-!*.nim
 apps/*
+tests/*
+
 !*.nim
+!*.proto
 nimble.develop
 nimble.paths

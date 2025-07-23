@@ -7,7 +7,7 @@
 
 import unittest
 
-import chat_sdk
+# import chat_sdk
 import chat_sdk/segmentation
 
 test "can add":
