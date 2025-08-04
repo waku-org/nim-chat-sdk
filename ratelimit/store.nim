@@ -1,7 +1,6 @@
 import std/[times, strutils, json, options]
-import ./store
-import chronos
 import db_connector/db_sqlite
+import chronos
 
 # Generic deserialization function for basic types
 proc fromBytesImpl(bytes: seq[byte], T: typedesc[string]): string =
@@ -10,19 +9,31 @@ proc fromBytesImpl(bytes: seq[byte], T: typedesc[string]): string =
   for i, b in bytes:
     result[i] = char(b)
 
-# SQLite Implementation
-type SqliteRateLimitStore*[T] = ref object
-  db: DbConn
-  dbPath: string
-  criticalLength: int
-  normalLength: int
-  nextBatchId: int
+type
+  Serializable* =
+    concept x
+        x.toBytes() is seq[byte]
+
+  RateLimitStore*[T: Serializable] = ref object
+    db: DbConn
+    dbPath: string
+    criticalLength: int
+    normalLength: int
+    nextBatchId: int
+
+  BucketState* = object
+    budget*: int
+    budgetCap*: int
+    lastTimeFull*: Moment
+
+  QueueType* {.pure.} = enum
+    Critical = "critical"
+    Normal = "normal"
 
 const BUCKET_STATE_KEY = "rate_limit_bucket_state"
 
-proc newSqliteRateLimitStore*[T](db: DbConn): SqliteRateLimitStore[T] =
-  result =
-    SqliteRateLimitStore[T](db: db, criticalLength: 0, normalLength: 0, nextBatchId: 1)
+proc new*[T: Serializable](M: type[RateLimitStore[T]], db: DbConn): M =
+  result = M(db: db, criticalLength: 0, normalLength: 0, nextBatchId: 1)
 
   # Initialize cached lengths from database
   let criticalCount = db.getValue(
@@ -53,8 +64,10 @@ proc newSqliteRateLimitStore*[T](db: DbConn): SqliteRateLimitStore[T] =
     else:
       parseInt(maxBatch) + 1
 
-proc saveBucketState*[T](
-    store: SqliteRateLimitStore[T], bucketState: BucketState
+  return result
+
+proc saveBucketState*[T: Serializable](
+    store: RateLimitStore[T], bucketState: BucketState
 ): Future[bool] {.async.} =
   try:
     # Convert Moment to Unix seconds for storage
@@ -75,8 +88,8 @@ proc saveBucketState*[T](
   except:
     return false
 
-proc loadBucketState*[T](
-    store: SqliteRateLimitStore[T]
+proc loadBucketState*[T: Serializable](
+    store: RateLimitStore[T]
 ): Future[Option[BucketState]] {.async.} =
   let jsonStr =
     store.db.getValue(sql"SELECT value FROM kv_store WHERE key = ?", BUCKET_STATE_KEY)
@@ -95,8 +108,8 @@ proc loadBucketState*[T](
     )
   )
 
-proc addToQueue*[T](
-    store: SqliteRateLimitStore[T],
+proc addToQueue*[T: Serializable](
+    store: RateLimitStore[T],
     queueType: QueueType,
     msgs: seq[tuple[msgId: string, msg: T]],
 ): Future[bool] {.async.} =
@@ -140,8 +153,8 @@ proc addToQueue*[T](
   except:
     return false
 
-proc popFromQueue*[T](
-    store: SqliteRateLimitStore[T], queueType: QueueType
+proc popFromQueue*[T: Serializable](
+    store: RateLimitStore[T], queueType: QueueType
 ): Future[Option[seq[tuple[msgId: string, msg: T]]]] {.async.} =
   try:
     let queueTypeStr = $queueType
@@ -201,7 +214,9 @@ proc popFromQueue*[T](
   except:
     return none(seq[tuple[msgId: string, msg: T]])
 
-proc getQueueLength*[T](store: SqliteRateLimitStore[T], queueType: QueueType): int =
+proc getQueueLength*[T: Serializable](
+    store: RateLimitStore[T], queueType: QueueType
+): int =
   case queueType
   of QueueType.Critical:
     return store.criticalLength

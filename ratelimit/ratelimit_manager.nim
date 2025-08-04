@@ -2,7 +2,7 @@ import std/[times, deques, options]
 # TODO: move to waku's, chronos' or a lib tocken_bucket once decided where this will live
 import ./token_bucket
 # import waku/common/rate_limit/token_bucket
-import ./store/store
+import ./store
 import chronos
 
 type
@@ -22,16 +22,12 @@ type
     Normal
     Optional
 
-  Serializable* =
-    concept x
-        x.toBytes() is seq[byte]
-
   MsgIdMsg[T: Serializable] = tuple[msgId: string, msg: T]
 
   MessageSender*[T: Serializable] = proc(msgs: seq[MsgIdMsg[T]]) {.async.}
 
-  RateLimitManager*[T: Serializable, S: RateLimitStore] = ref object
-    store: S
+  RateLimitManager*[T: Serializable] = ref object
+    store: RateLimitStore[T]
     bucket: TokenBucket
     sender: MessageSender[T]
     queueCritical: Deque[seq[MsgIdMsg[T]]]
@@ -39,14 +35,14 @@ type
     sleepDuration: chronos.Duration
     pxQueueHandleLoop: Future[void]
 
-proc new*[T: Serializable, S: RateLimitStore](
-    M: type[RateLimitManager[T, S]],
-    store: S,
+proc new*[T: Serializable](
+    M: type[RateLimitManager[T]],
+    store: RateLimitStore[T],
     sender: MessageSender[T],
     capacity: int = 100,
     duration: chronos.Duration = chronos.minutes(10),
     sleepDuration: chronos.Duration = chronos.milliseconds(1000),
-): Future[RateLimitManager[T, S]] {.async.} =
+): Future[RateLimitManager[T]] {.async.} =
   var current = await store.loadBucketState()
   if current.isNone():
     # initialize bucket state with full capacity
@@ -55,7 +51,7 @@ proc new*[T: Serializable, S: RateLimitStore](
     )
     discard await store.saveBucketState(current.get())
 
-  return RateLimitManager[T, S](
+  return RateLimitManager[T](
     store: store,
     bucket: TokenBucket.new(
       current.get().budgetCap,
@@ -70,8 +66,8 @@ proc new*[T: Serializable, S: RateLimitStore](
     sleepDuration: sleepDuration,
   )
 
-proc getCapacityState[T: Serializable, S: RateLimitStore](
-    manager: RateLimitManager[T, S], now: Moment, count: int = 1
+proc getCapacityState[T: Serializable](
+    manager: RateLimitManager[T], now: Moment, count: int = 1
 ): CapacityState =
   let (budget, budgetCap, _) = manager.bucket.getAvailableCapacity(now)
   let countAfter = budget - count
@@ -83,8 +79,8 @@ proc getCapacityState[T: Serializable, S: RateLimitStore](
   else:
     return CapacityState.Normal
 
-proc passToSender[T: Serializable, S: RateLimitStore](
-    manager: RateLimitManager[T, S],
+proc passToSender[T: Serializable](
+    manager: RateLimitManager[T],
     msgs: seq[tuple[msgId: string, msg: T]],
     now: Moment,
     priority: Priority,
@@ -109,8 +105,8 @@ proc passToSender[T: Serializable, S: RateLimitStore](
   await manager.sender(msgs)
   return SendResult.PassedToSender
 
-proc processCriticalQueue[T: Serializable, S: RateLimitStore](
-    manager: RateLimitManager[T, S], now: Moment
+proc processCriticalQueue[T: Serializable](
+    manager: RateLimitManager[T], now: Moment
 ): Future[void] {.async.} =
   while manager.queueCritical.len > 0:
     let msgs = manager.queueCritical.popFirst()
@@ -124,8 +120,8 @@ proc processCriticalQueue[T: Serializable, S: RateLimitStore](
       manager.queueCritical.addFirst(msgs)
       break
 
-proc processNormalQueue[T: Serializable, S: RateLimitStore](
-    manager: RateLimitManager[T, S], now: Moment
+proc processNormalQueue[T: Serializable](
+    manager: RateLimitManager[T], now: Moment
 ): Future[void] {.async.} =
   while manager.queueNormal.len > 0:
     let msgs = manager.queueNormal.popFirst()
@@ -137,8 +133,8 @@ proc processNormalQueue[T: Serializable, S: RateLimitStore](
       manager.queueNormal.addFirst(msgs)
       break
 
-proc sendOrEnqueue*[T: Serializable, S: RateLimitStore](
-    manager: RateLimitManager[T, S],
+proc sendOrEnqueue*[T: Serializable](
+    manager: RateLimitManager[T],
     msgs: seq[tuple[msgId: string, msg: T]],
     priority: Priority,
     now: Moment = Moment.now(),
@@ -172,8 +168,8 @@ proc sendOrEnqueue*[T: Serializable, S: RateLimitStore](
     of Priority.Optional:
       return SendResult.Dropped
 
-proc getEnqueued*[T: Serializable, S: RateLimitStore](
-    manager: RateLimitManager[T, S]
+proc getEnqueued*[T: Serializable](
+    manager: RateLimitManager[T]
 ): tuple[
   critical: seq[tuple[msgId: string, msg: T]], normal: seq[tuple[msgId: string, msg: T]]
 ] =
@@ -188,8 +184,8 @@ proc getEnqueued*[T: Serializable, S: RateLimitStore](
 
   return (criticalMsgs, normalMsgs)
 
-proc queueHandleLoop*[T: Serializable, S: RateLimitStore](
-    manager: RateLimitManager[T, S],
+proc queueHandleLoop*[T: Serializable](
+    manager: RateLimitManager[T],
     nowProvider: proc(): Moment {.gcsafe.} = proc(): Moment {.gcsafe.} =
       Moment.now(),
 ) {.async.} =
@@ -204,22 +200,18 @@ proc queueHandleLoop*[T: Serializable, S: RateLimitStore](
     # configurable sleep duration for processing queued messages
     await sleepAsync(manager.sleepDuration)
 
-proc start*[T: Serializable, S: RateLimitStore](
-    manager: RateLimitManager[T, S],
+proc start*[T: Serializable](
+    manager: RateLimitManager[T],
     nowProvider: proc(): Moment {.gcsafe.} = proc(): Moment {.gcsafe.} =
       Moment.now(),
 ) {.async.} =
   manager.pxQueueHandleLoop = queueHandleLoop(manager, nowProvider)
 
-proc stop*[T: Serializable, S: RateLimitStore](
-    manager: RateLimitManager[T, S]
-) {.async.} =
+proc stop*[T: Serializable](manager: RateLimitManager[T]) {.async.} =
   if not isNil(manager.pxQueueHandleLoop):
     await manager.pxQueueHandleLoop.cancelAndWait()
 
-func `$`*[T: Serializable, S: RateLimitStore](
-    b: RateLimitManager[T, S]
-): string {.inline.} =
+func `$`*[T: Serializable](b: RateLimitManager[T]): string {.inline.} =
   if isNil(b):
     return "nil"
   return

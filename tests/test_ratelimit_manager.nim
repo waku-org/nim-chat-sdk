@@ -1,11 +1,37 @@
 import testutils/unittests
 import ../ratelimit/ratelimit_manager
-import ../ratelimit/store/memory
+import ../ratelimit/store
 import chronos
+import db_connector/db_sqlite
 
 # Implement the Serializable concept for string
 proc toBytes*(s: string): seq[byte] =
   cast[seq[byte]](s)
+
+# Helper function to create an in-memory database with the proper schema
+proc createTestDatabase(): DbConn =
+  result = open(":memory:", "", "", "")
+  # Create the required tables
+  result.exec(
+    sql"""
+    CREATE TABLE IF NOT EXISTS kv_store (
+        key TEXT PRIMARY KEY,
+        value BLOB
+    )
+  """
+  )
+  result.exec(
+    sql"""
+    CREATE TABLE IF NOT EXISTS ratelimit_queues (
+        queue_type TEXT NOT NULL,
+        msg_id TEXT NOT NULL,
+        msg_data BLOB NOT NULL,
+        batch_id INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (queue_type, batch_id, msg_id)
+    )
+  """
+  )
 
 suite "Queue RateLimitManager":
   setup:
@@ -23,8 +49,9 @@ suite "Queue RateLimitManager":
 
   asyncTest "sendOrEnqueue - immediate send when capacity available":
     ## Given
-    let store: MemoryRateLimitStore = MemoryRateLimitStore.new()
-    let manager = await RateLimitManager[string, MemoryRateLimitStore].new(
+    let db = createTestDatabase()
+    let store: RateLimitStore[string] = RateLimitStore[string].new(db)
+    let manager = await RateLimitManager[string].new(
       store, mockSender, capacity = 10, duration = chronos.milliseconds(100)
     )
     let testMsg = "Hello World"
@@ -42,8 +69,9 @@ suite "Queue RateLimitManager":
 
   asyncTest "sendOrEnqueue - multiple messages":
     ## Given
-    let store = MemoryRateLimitStore.new()
-    let manager = await RateLimitManager[string, MemoryRateLimitStore].new(
+    let db = createTestDatabase()
+    let store = RateLimitStore[string].new(db)
+    let manager = await RateLimitManager[string].new(
       store, mockSender, capacity = 10, duration = chronos.milliseconds(100)
     )
 
@@ -63,8 +91,9 @@ suite "Queue RateLimitManager":
 
   asyncTest "start and stop - drop large batch":
     ## Given
-    let store = MemoryRateLimitStore.new()
-    let manager = await RateLimitManager[string, MemoryRateLimitStore].new(
+    let db = createTestDatabase()
+    let store = RateLimitStore[string].new(db)
+    let manager = await RateLimitManager[string].new(
       store,
       mockSender,
       capacity = 2,
@@ -80,8 +109,9 @@ suite "Queue RateLimitManager":
 
   asyncTest "enqueue - enqueue critical only when exceeded":
     ## Given
-    let store = MemoryRateLimitStore.new()
-    let manager = await RateLimitManager[string, MemoryRateLimitStore].new(
+    let db = createTestDatabase()
+    let store = RateLimitStore[string].new(db)
+    let manager = await RateLimitManager[string].new(
       store,
       mockSender,
       capacity = 10,
@@ -130,8 +160,9 @@ suite "Queue RateLimitManager":
 
   asyncTest "enqueue - enqueue normal on 70% capacity":
     ## Given
-    let store = MemoryRateLimitStore.new()
-    let manager = await RateLimitManager[string, MemoryRateLimitStore].new(
+    let db = createTestDatabase()
+    let store = RateLimitStore[string].new(db)
+    let manager = await RateLimitManager[string].new(
       store,
       mockSender,
       capacity = 10,
@@ -183,8 +214,9 @@ suite "Queue RateLimitManager":
 
   asyncTest "enqueue - process queued messages":
     ## Given
-    let store = MemoryRateLimitStore.new()
-    let manager = await RateLimitManager[string, MemoryRateLimitStore].new(
+    let db = createTestDatabase()
+    let store = RateLimitStore[string].new(db)
+    let manager = await RateLimitManager[string].new(
       store,
       mockSender,
       capacity = 10,
