@@ -1,17 +1,21 @@
-import os, sequtils, algorithm
+import os, sequtils, algorithm, strutils
 import db_connector/db_sqlite
 import chronicles
 
 proc ensureMigrationTable(db: DbConn) =
-  db.exec(sql"""
+  db.exec(
+    sql"""
     CREATE TABLE IF NOT EXISTS schema_migrations (
       filename TEXT PRIMARY KEY,
       applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )
-  """)
+  """
+  )
 
 proc hasMigrationRun(db: DbConn, filename: string): bool =
-  for row in db.fastRows(sql"SELECT 1 FROM schema_migrations WHERE filename = ?", filename):
+  for row in db.fastRows(
+    sql"SELECT 1 FROM schema_migrations WHERE filename = ?", filename
+  ):
     return true
   return false
 
@@ -27,6 +31,11 @@ proc runMigrations*(db: DbConn, dir = "migrations") =
       info "Migration already applied", file
     else:
       info "Applying migration", file
-      let sql = readFile(file)
-      db.exec(sql(sql))
+      let sqlContent = readFile(file)
+      # Split by semicolon and execute each statement separately
+      let statements = sqlContent.split(';')
+      for stmt in statements:
+        let trimmedStmt = stmt.strip()
+        if trimmedStmt.len > 0:
+          db.exec(sql(trimmedStmt))
       markMigrationRun(db, file)
