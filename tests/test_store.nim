@@ -5,6 +5,8 @@ import db_connector/db_sqlite
 import ../chat_sdk/migration
 import std/[options, os]
 
+const dbName = "test_store.db"
+
 # Implement the Serializable concept for string (for testing)
 proc toBytes*(s: string): seq[byte] =
   # Convert each character to a byte
@@ -20,14 +22,14 @@ proc fromBytes*(bytes: seq[byte], T: typedesc[string]): string =
 
 suite "SqliteRateLimitStore Tests":
   setup:
-    let db = open("test-ratelimit.db", "", "", "")
+    let db = open(dbName, "", "", "")
     runMigrations(db)
 
   teardown:
     if db != nil:
       db.close()
-    if fileExists("test-ratelimit.db"):
-      removeFile("test-ratelimit.db")
+    if fileExists(dbName):
+      removeFile(dbName)
 
   asyncTest "newSqliteRateLimitStore - empty state":
     ## Given
