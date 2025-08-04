@@ -1,4 +1,5 @@
 import std/[times, deques, options]
+# TODO: move to waku's, chronos' or a lib tocken_bucket once decided where this will live
 import ./token_bucket
 # import waku/common/rate_limit/token_bucket
 import ./store/store
@@ -45,24 +46,6 @@ proc new*[T: Serializable, S: RateLimitStore](
     capacity: int = 100,
     duration: chronos.Duration = chronos.minutes(10),
     sleepDuration: chronos.Duration = chronos.milliseconds(1000),
-): Future[RateLimitManager[T, S]] {.async.} =
-  var current = await store.loadBucketState()
-  if current.isNone():
-    # initialize bucket state with full capacity
-    current = some(
-      BucketState(budget: capacity, budgetCap: capacity, lastTimeFull: Moment.now())
-    )
-    discard await store.saveBucketState(current.get())
-
-  return RateLimitManager[T, S](
-    store: store,
-    bucket: TokenBucket.new(
-      current.get().budgetCap,
-      duration,
-      ReplenishMode.Strict,
-      current.get().budget,
-      current.get().lastTimeFull,
-    ),
 ): Future[RateLimitManager[T, S]] {.async.} =
   var current = await store.loadBucketState()
   if current.isNone():

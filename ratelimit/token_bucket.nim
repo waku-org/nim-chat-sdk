@@ -109,10 +109,11 @@ proc update(bucket: TokenBucket, currentTime: Moment) =
   else:
     updateStrict(bucket, currentTime)
 
-## Returns the available capacity of the bucket: (budget, budgetCap)
 proc getAvailableCapacity*(
-    bucket: TokenBucket, currentTime: Moment
+    bucket: TokenBucket, currentTime: Moment = Moment.now()
 ): tuple[budget: int, budgetCap: int, lastTimeFull: Moment] =
+  ## Returns the available capacity of the bucket: (budget, budgetCap, lastTimeFull)
+
   if periodElapsed(bucket, currentTime):
     case bucket.replenishMode
     of ReplenishMode.Strict:
@@ -159,6 +160,7 @@ proc new*(
 ): T =
   assert not isZero(fillDuration)
   assert budgetCap != 0
+  assert lastTimeFull <= Moment.now()
   let actualBudget = if budget == -1: budgetCap else: budget
   assert actualBudget >= 0 and actualBudget <= budgetCap
 

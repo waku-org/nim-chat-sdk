@@ -1,5 +1,5 @@
 import testutils/unittests
-import ../ratelimit/rate_limit_manager
+import ../ratelimit/ratelimit_manager
 import ../ratelimit/store/memory
 import chronos
 
