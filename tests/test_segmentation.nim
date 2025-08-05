@@ -13,9 +13,6 @@ import chat_sdk/segmentation
 import chat_sdk/migration
 import chat_sdk/db
 
-test "can add":
-  check add2(5, 5) == 10
-
 proc newInMemoryPersistence(): SegmentationPersistence =
   let conn = open(":memory:", "", "", "")
   # Define the tables (same schema as expected in your app)

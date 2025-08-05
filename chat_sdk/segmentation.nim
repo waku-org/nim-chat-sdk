@@ -254,24 +254,3 @@ proc handleSegmentationLayer*(handler: SegmentationHander, message: var Message)
 
 proc cleanupSegments*(s: SegmentationHander): Result[void, string] =
   discard
-
-proc demo() =
-  let
-    bufSize = 64  # byte count per buffer, must be a multiple of 64
-    buffers = 239 # number of data symbols
-    parity = 17   # number of parity symbols
-
-  var
-    encoderRes = LeoEncoder.init(bufSize, buffers, parity)
-    decoderRes = LeoDecoder.init(bufSize, buffers, parity)
-
-  assert encoderRes.isOk
-  assert decoderRes.isOk
-
-
-when isMainModule:
-  demo()
-
-proc add2*(x, y: int): int =
-  ## Adds two numbers together.
-  return x + y
