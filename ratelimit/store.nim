@@ -108,7 +108,7 @@ proc loadBucketState*[T: Serializable](
     )
   )
 
-proc addToQueue*[T: Serializable](
+proc pushToQueue*[T: Serializable](
     store: RateLimitStore[T],
     queueType: QueueType,
     msgs: seq[tuple[msgId: string, msg: T]],
