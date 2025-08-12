@@ -21,7 +21,7 @@ suite "SqliteRateLimitStore Tests":
 
   asyncTest "newSqliteRateLimitStore - empty state":
     ## Given
-    let store = RateLimitStore[string].new(db)
+    let store = await RateLimitStore[string].new(db)
 
     ## When
     let loadedState = await store.loadBucketState()
@@ -31,7 +31,7 @@ suite "SqliteRateLimitStore Tests":
 
   asyncTest "saveBucketState and loadBucketState - state persistence":
     ## Given
-    let store = RateLimitStore[string].new(db)
+    let store = await RateLimitStore[string].new(db)
 
     let now = Moment.now()
     echo "now: ", now.epochSeconds()
@@ -51,7 +51,7 @@ suite "SqliteRateLimitStore Tests":
 
   asyncTest "queue operations - empty store":
     ## Given
-    let store = RateLimitStore[string].new(db)
+    let store = await RateLimitStore[string].new(db)
 
     ## When/Then
     check store.getQueueLength(QueueType.Critical) == 0
@@ -65,7 +65,7 @@ suite "SqliteRateLimitStore Tests":
 
   asyncTest "addToQueue and popFromQueue - single batch":
     ## Given
-    let store = RateLimitStore[string].new(db)
+    let store = await RateLimitStore[string].new(db)
     let msgs = @[("msg1", "Hello"), ("msg2", "World")]
 
     ## When
@@ -92,7 +92,7 @@ suite "SqliteRateLimitStore Tests":
 
   asyncTest "addToQueue and popFromQueue - multiple batches FIFO":
     ## Given
-    let store = RateLimitStore[string].new(db)
+    let store = await RateLimitStore[string].new(db)
     let batch1 = @[("msg1", "First")]
     let batch2 = @[("msg2", "Second")]
     let batch3 = @[("msg3", "Third")]
@@ -130,7 +130,7 @@ suite "SqliteRateLimitStore Tests":
 
   asyncTest "queue isolation - critical and normal queues are separate":
     ## Given
-    let store = RateLimitStore[string].new(db)
+    let store = await RateLimitStore[string].new(db)
     let criticalMsgs = @[("crit1", "Critical Message")]
     let normalMsgs = @[("norm1", "Normal Message")]
 
@@ -167,14 +167,14 @@ suite "SqliteRateLimitStore Tests":
     let msgs = @[("persist1", "Persistent Message")]
 
     block:
-      let store1 = RateLimitStore[string].new(db)
+      let store1 = await RateLimitStore[string].new(db)
       let addResult = await store1.pushToQueue(QueueType.Critical, msgs)
       check addResult == true
       check store1.getQueueLength(QueueType.Critical) == 1
 
     ## When - Create new store instance
     block:
-      let store2 = RateLimitStore[string].new(db)
+      let store2 =await RateLimitStore[string].new(db)
 
       ## Then - Queue length should be restored from database
       check store2.getQueueLength(QueueType.Critical) == 1
@@ -186,7 +186,7 @@ suite "SqliteRateLimitStore Tests":
 
   asyncTest "large batch handling":
     ## Given
-    let store = RateLimitStore[string].new(db)
+    let store = await RateLimitStore[string].new(db)
     var largeBatch: seq[tuple[msgId: string, msg: string]]
 
     for i in 1 .. 100:

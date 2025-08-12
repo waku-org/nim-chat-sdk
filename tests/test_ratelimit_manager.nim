@@ -33,7 +33,7 @@ suite "Queue RateLimitManager":
 
   asyncTest "sendOrEnqueue - immediate send when capacity available":
     ## Given
-    let store: RateLimitStore[string] = RateLimitStore[string].new(db)
+    let store: RateLimitStore[string] = await RateLimitStore[string].new(db)
     let manager = await RateLimitManager[string].new(
       store, mockSender, capacity = 10, duration = chronos.milliseconds(100)
     )
@@ -52,7 +52,7 @@ suite "Queue RateLimitManager":
 
   asyncTest "sendOrEnqueue - multiple messages":
     ## Given
-    let store = RateLimitStore[string].new(db)
+    let store = await RateLimitStore[string].new(db)
     let manager = await RateLimitManager[string].new(
       store, mockSender, capacity = 10, duration = chronos.milliseconds(100)
     )
@@ -73,7 +73,7 @@ suite "Queue RateLimitManager":
 
   asyncTest "start and stop - drop large batch":
     ## Given
-    let store = RateLimitStore[string].new(db)
+    let store = await RateLimitStore[string].new(db)
     let manager = await RateLimitManager[string].new(
       store,
       mockSender,
@@ -90,7 +90,7 @@ suite "Queue RateLimitManager":
 
   asyncTest "enqueue - enqueue critical only when exceeded":
     ## Given
-    let store = RateLimitStore[string].new(db)
+    let store = await RateLimitStore[string].new(db)
     let manager = await RateLimitManager[string].new(
       store,
       mockSender,
@@ -134,7 +134,7 @@ suite "Queue RateLimitManager":
 
   asyncTest "enqueue - enqueue normal on 70% capacity":
     ## Given  
-    let store = RateLimitStore[string].new(db)
+    let store = await RateLimitStore[string].new(db)
     let manager = await RateLimitManager[string].new(
       store,
       mockSender,
@@ -179,7 +179,7 @@ suite "Queue RateLimitManager":
 
   asyncTest "enqueue - process queued messages":
     ## Given
-    let store = RateLimitStore[string].new(db)
+    let store = await RateLimitStore[string].new(db)
     let manager = await RateLimitManager[string].new(
       store,
       mockSender,

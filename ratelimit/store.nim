@@ -11,7 +11,7 @@ type
     normalLength: int
     nextBatchId: int
 
-  BucketState* = object
+  BucketState* {.pure} = object
     budget*: int
     budgetCap*: int
     lastTimeFull*: Moment
@@ -22,7 +22,7 @@ type
 
 const BUCKET_STATE_KEY = "rate_limit_bucket_state"
 
-proc new*[T](M: type[RateLimitStore[T]], db: DbConn): M =
+proc new*[T](M: type[RateLimitStore[T]], db: DbConn): Future[M] {.async} =
   result = M(db: db, criticalLength: 0, normalLength: 0, nextBatchId: 1)
 
   # Initialize cached lengths from database
