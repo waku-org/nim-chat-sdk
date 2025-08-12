@@ -3,22 +3,10 @@ import ../ratelimit/store
 import chronos
 import db_connector/db_sqlite
 import ../chat_sdk/migration
-import std/[options, os]
+import std/[options, os, json]
+import flatty
 
 const dbName = "test_store.db"
-
-# Implement the Serializable concept for string (for testing)
-proc toBytes*(s: string): seq[byte] =
-  # Convert each character to a byte
-  result = newSeq[byte](s.len)
-  for i, c in s:
-    result[i] = byte(c)
-
-proc fromBytes*(bytes: seq[byte], T: typedesc[string]): string =
-  # Convert each byte back to a character
-  result = newString(bytes.len)
-  for i, b in bytes:
-    result[i] = char(b)
 
 suite "SqliteRateLimitStore Tests":
   setup:
@@ -81,7 +69,7 @@ suite "SqliteRateLimitStore Tests":
     let msgs = @[("msg1", "Hello"), ("msg2", "World")]
 
     ## When
-    let addResult = await store.addToQueue(QueueType.Critical, msgs)
+    let addResult = await store.pushToQueue(QueueType.Critical, msgs)
 
     ## Then
     check addResult == true
@@ -110,11 +98,11 @@ suite "SqliteRateLimitStore Tests":
     let batch3 = @[("msg3", "Third")]
 
     ## When - Add batches
-    let result1 = await store.addToQueue(QueueType.Normal, batch1)
+    let result1 = await store.pushToQueue(QueueType.Normal, batch1)
     check result1 == true
-    let result2 = await store.addToQueue(QueueType.Normal, batch2)
+    let result2 = await store.pushToQueue(QueueType.Normal, batch2)
     check result2 == true
-    let result3 = await store.addToQueue(QueueType.Normal, batch3)
+    let result3 = await store.pushToQueue(QueueType.Normal, batch3)
     check result3 == true
 
     ## Then - Check lengths
@@ -147,9 +135,9 @@ suite "SqliteRateLimitStore Tests":
     let normalMsgs = @[("norm1", "Normal Message")]
 
     ## When
-    let critResult = await store.addToQueue(QueueType.Critical, criticalMsgs)
+    let critResult = await store.pushToQueue(QueueType.Critical, criticalMsgs)
     check critResult == true
-    let normResult = await store.addToQueue(QueueType.Normal, normalMsgs)
+    let normResult = await store.pushToQueue(QueueType.Normal, normalMsgs)
     check normResult == true
 
     ## Then
@@ -180,7 +168,7 @@ suite "SqliteRateLimitStore Tests":
 
     block:
       let store1 = RateLimitStore[string].new(db)
-      let addResult = await store1.addToQueue(QueueType.Critical, msgs)
+      let addResult = await store1.pushToQueue(QueueType.Critical, msgs)
       check addResult == true
       check store1.getQueueLength(QueueType.Critical) == 1
 
@@ -205,7 +193,7 @@ suite "SqliteRateLimitStore Tests":
       largeBatch.add(("msg" & $i, "Message " & $i))
 
     ## When
-    let addResult = await store.addToQueue(QueueType.Normal, largeBatch)
+    let addResult = await store.pushToQueue(QueueType.Normal, largeBatch)
 
     ## Then
     check addResult == true

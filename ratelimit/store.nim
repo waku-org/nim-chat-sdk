@@ -1,20 +1,10 @@
-import std/[times, strutils, json, options]
+import std/[times, strutils, json, options, base64]
 import db_connector/db_sqlite
 import chronos
-
-# Generic deserialization function for basic types
-proc fromBytesImpl(bytes: seq[byte], T: typedesc[string]): string =
-  # Convert each byte back to a character
-  result = newString(bytes.len)
-  for i, b in bytes:
-    result[i] = char(b)
+import flatty
 
 type
-  Serializable* =
-    concept x
-        x.toBytes() is seq[byte]
-
-  RateLimitStore*[T: Serializable] = ref object
+  RateLimitStore*[T] = ref object
     db: DbConn
     dbPath: string
     criticalLength: int
@@ -32,7 +22,7 @@ type
 
 const BUCKET_STATE_KEY = "rate_limit_bucket_state"
 
-proc new*[T: Serializable](M: type[RateLimitStore[T]], db: DbConn): M =
+proc new*[T](M: type[RateLimitStore[T]], db: DbConn): M =
   result = M(db: db, criticalLength: 0, normalLength: 0, nextBatchId: 1)
 
   # Initialize cached lengths from database
@@ -66,7 +56,7 @@ proc new*[T: Serializable](M: type[RateLimitStore[T]], db: DbConn): M =
 
   return result
 
-proc saveBucketState*[T: Serializable](
+proc saveBucketState*[T](
     store: RateLimitStore[T], bucketState: BucketState
 ): Future[bool] {.async.} =
   try:
@@ -88,7 +78,7 @@ proc saveBucketState*[T: Serializable](
   except:
     return false
 
-proc loadBucketState*[T: Serializable](
+proc loadBucketState*[T](
     store: RateLimitStore[T]
 ): Future[Option[BucketState]] {.async.} =
   let jsonStr =
@@ -108,7 +98,7 @@ proc loadBucketState*[T: Serializable](
     )
   )
 
-proc pushToQueue*[T: Serializable](
+proc pushToQueue*[T](
     store: RateLimitStore[T],
     queueType: QueueType,
     msgs: seq[tuple[msgId: string, msg: T]],
@@ -123,18 +113,13 @@ proc pushToQueue*[T: Serializable](
       store.db.exec(sql"BEGIN TRANSACTION")
       try:
         for msg in msgs:
-          # Consistent serialization for all types
-          let msgBytes = msg.msg.toBytes()
-          # Convert seq[byte] to string for SQLite storage (each byte becomes a character)
-          var binaryStr = newString(msgBytes.len)
-          for i, b in msgBytes:
-            binaryStr[i] = char(b)
-
+          let serialized = msg.msg.toFlatty()
+          let msgData = encode(serialized)
           store.db.exec(
             sql"INSERT INTO ratelimit_queues (queue_type, msg_id, msg_data, batch_id, created_at) VALUES (?, ?, ?, ?, ?)",
             queueTypeStr,
             msg.msgId,
-            binaryStr,
+            msgData,
             batchId,
             now,
           )
@@ -153,7 +138,7 @@ proc pushToQueue*[T: Serializable](
   except:
     return false
 
-proc popFromQueue*[T: Serializable](
+proc popFromQueue*[T](
     store: RateLimitStore[T], queueType: QueueType
 ): Future[Option[seq[tuple[msgId: string, msg: T]]]] {.async.} =
   try:
@@ -182,20 +167,11 @@ proc popFromQueue*[T: Serializable](
     var msgs: seq[tuple[msgId: string, msg: T]]
     for row in rows:
       let msgIdStr = row[0]
-      let msgData = row[1] # SQLite returns BLOB as string where each char is a byte
-      # Convert string back to seq[byte] properly (each char in string is a byte)
-      var msgBytes: seq[byte]
-      for c in msgData:
-        msgBytes.add(byte(c))
+      let msgDataB64 = row[1]
 
-      # Generic deserialization - works for any type that implements fromBytes
-      when T is string:
-        let msg = fromBytesImpl(msgBytes, T)
-        msgs.add((msgId: msgIdStr, msg: msg))
-      else:
-        # For other types, they need to provide their own fromBytes in the calling context
-        let msg = fromBytes(msgBytes, T)
-        msgs.add((msgId: msgIdStr, msg: msg))
+      let serialized = decode(msgDataB64)
+      let msg = serialized.fromFlatty(T)
+      msgs.add((msgId: msgIdStr, msg: msg))
 
     # Delete the batch from database
     store.db.exec(
@@ -214,9 +190,7 @@ proc popFromQueue*[T: Serializable](
   except:
     return none(seq[tuple[msgId: string, msg: T]])
 
-proc getQueueLength*[T: Serializable](
-    store: RateLimitStore[T], queueType: QueueType
-): int =
+proc getQueueLength*[T](store: RateLimitStore[T], queueType: QueueType): int =
   case queueType
   of QueueType.Critical:
     return store.criticalLength

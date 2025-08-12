@@ -6,10 +6,6 @@ import db_connector/db_sqlite
 import ../chat_sdk/migration
 import std/[os, options]
 
-# Implement the Serializable concept for string
-proc toBytes*(s: string): seq[byte] =
-  cast[seq[byte]](s)
-
 var dbName = "test_ratelimit_manager.db"
 
 suite "Queue RateLimitManager":

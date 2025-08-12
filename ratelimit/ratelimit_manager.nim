@@ -23,18 +23,18 @@ type
     Normal
     Optional
 
-  MsgIdMsg[T: Serializable] = tuple[msgId: string, msg: T]
+  MsgIdMsg[T] = tuple[msgId: string, msg: T]
 
-  MessageSender*[T: Serializable] = proc(msgs: seq[MsgIdMsg[T]]) {.async.}
+  MessageSender*[T] = proc(msgs: seq[MsgIdMsg[T]]) {.async.}
 
-  RateLimitManager*[T: Serializable] = ref object
+  RateLimitManager*[T] = ref object
     store: RateLimitStore[T]
     bucket: TokenBucket
     sender: MessageSender[T]
     sleepDuration: chronos.Duration
     pxQueueHandleLoop: Future[void]
 
-proc new*[T: Serializable](
+proc new*[T](
     M: type[RateLimitManager[T]],
     store: RateLimitStore[T],
     sender: MessageSender[T],
@@ -63,7 +63,7 @@ proc new*[T: Serializable](
     sleepDuration: sleepDuration,
   )
 
-proc getCapacityState[T: Serializable](
+proc getCapacityState[T](
     manager: RateLimitManager[T], now: Moment, count: int = 1
 ): CapacityState =
   let (budget, budgetCap, _) = manager.bucket.getAvailableCapacity(now)
@@ -76,7 +76,7 @@ proc getCapacityState[T: Serializable](
   else:
     return CapacityState.Normal
 
-proc passToSender[T: Serializable](
+proc passToSender[T](
     manager: RateLimitManager[T],
     msgs: seq[tuple[msgId: string, msg: T]],
     now: Moment,
@@ -87,10 +87,10 @@ proc passToSender[T: Serializable](
   if not consumed:
     case priority
     of Priority.Critical:
-      discard await manager.store.addToQueue(QueueType.Critical, msgs)
+      discard await manager.store.pushToQueue(QueueType.Critical, msgs)
       return SendResult.Enqueued
     of Priority.Normal:
-      discard await manager.store.addToQueue(QueueType.Normal, msgs)
+      discard await manager.store.pushToQueue(QueueType.Normal, msgs)
       return SendResult.Enqueued
     of Priority.Optional:
       return SendResult.Dropped
@@ -102,7 +102,7 @@ proc passToSender[T: Serializable](
   await manager.sender(msgs)
   return SendResult.PassedToSender
 
-proc processCriticalQueue[T: Serializable](
+proc processCriticalQueue[T](
     manager: RateLimitManager[T], now: Moment
 ): Future[void] {.async.} =
   while manager.store.getQueueLength(QueueType.Critical) > 0:
@@ -119,10 +119,10 @@ proc processCriticalQueue[T: Serializable](
       discard await manager.passToSender(msgs, now, Priority.Critical)
     else:
       # Put back to critical queue (add to front not possible, so we add to back and exit)
-      discard await manager.store.addToQueue(QueueType.Critical, msgs)
+      discard await manager.store.pushToQueue(QueueType.Critical, msgs)
       break
 
-proc processNormalQueue[T: Serializable](
+proc processNormalQueue[T](
     manager: RateLimitManager[T], now: Moment
 ): Future[void] {.async.} =
   while manager.store.getQueueLength(QueueType.Normal) > 0:
@@ -137,10 +137,10 @@ proc processNormalQueue[T: Serializable](
       discard await manager.passToSender(msgs, now, Priority.Normal)
     else:
       # Put back to normal queue (add to front not possible, so we add to back and exit)
-      discard await manager.store.addToQueue(QueueType.Normal, msgs)
+      discard await manager.store.pushToQueue(QueueType.Normal, msgs)
       break
 
-proc sendOrEnqueue*[T: Serializable](
+proc sendOrEnqueue*[T](
     manager: RateLimitManager[T],
     msgs: seq[tuple[msgId: string, msg: T]],
     priority: Priority,
@@ -160,22 +160,22 @@ proc sendOrEnqueue*[T: Serializable](
     of Priority.Critical:
       return await manager.passToSender(msgs, now, priority)
     of Priority.Normal:
-      discard await manager.store.addToQueue(QueueType.Normal, msgs)
+      discard await manager.store.pushToQueue(QueueType.Normal, msgs)
       return SendResult.Enqueued
     of Priority.Optional:
       return SendResult.Dropped
   of CapacityState.None:
     case priority
     of Priority.Critical:
-      discard await manager.store.addToQueue(QueueType.Critical, msgs)
+      discard await manager.store.pushToQueue(QueueType.Critical, msgs)
       return SendResult.Enqueued
     of Priority.Normal:
-      discard await manager.store.addToQueue(QueueType.Normal, msgs)
+      discard await manager.store.pushToQueue(QueueType.Normal, msgs)
       return SendResult.Enqueued
     of Priority.Optional:
       return SendResult.Dropped
 
-proc queueHandleLoop*[T: Serializable](
+proc queueHandleLoop*[T](
     manager: RateLimitManager[T],
     nowProvider: proc(): Moment {.gcsafe.} = proc(): Moment {.gcsafe.} =
       Moment.now(),
@@ -191,18 +191,18 @@ proc queueHandleLoop*[T: Serializable](
     # configurable sleep duration for processing queued messages
     await sleepAsync(manager.sleepDuration)
 
-proc start*[T: Serializable](
+proc start*[T](
     manager: RateLimitManager[T],
     nowProvider: proc(): Moment {.gcsafe.} = proc(): Moment {.gcsafe.} =
       Moment.now(),
 ) {.async.} =
   manager.pxQueueHandleLoop = queueHandleLoop(manager, nowProvider)
 
-proc stop*[T: Serializable](manager: RateLimitManager[T]) {.async.} =
+proc stop*[T](manager: RateLimitManager[T]) {.async.} =
   if not isNil(manager.pxQueueHandleLoop):
     await manager.pxQueueHandleLoop.cancelAndWait()
 
-func `$`*[T: Serializable](b: RateLimitManager[T]): string {.inline.} =
+func `$`*[T](b: RateLimitManager[T]): string {.inline.} =
   if isNil(b):
     return "nil"
   return
