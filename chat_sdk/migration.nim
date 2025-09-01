@@ -31,16 +31,16 @@ proc runMigrations*(db: DbConn, dir = "migrations") =
       info "Migration already applied", file
     else:
       info "Applying migration", file
-      let sqlContent = readFile(file)
+      let script = readFile(file)
       db.exec(sql"BEGIN TRANSACTION")
       try:
-        # Split by semicolon and execute each statement separately
-        for stmt in sqlContent.split(';'):
-          let trimmedStmt = stmt.strip()
-          if trimmedStmt.len > 0:
-            db.exec(sql(trimmedStmt))
+        for stmt in script.split(";"):
+          let trimmed = stmt.strip()
+          if trimmed.len > 0:
+            db.exec(sql(trimmed))
+        
         markMigrationRun(db, file)
         db.exec(sql"COMMIT")
       except:
         db.exec(sql"ROLLBACK")
-        raise newException(ValueError, "Migration failed: " & file & " - " & getCurrentExceptionMsg())
+        raise
