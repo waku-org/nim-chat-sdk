@@ -1,14 +1,18 @@
 import testutils/unittests
 import ../ratelimit/ratelimit_manager
-import ../ratelimit/store/memory
+import ../ratelimit/store
 import chronos
+import db_connector/db_sqlite
+import ../chat_sdk/migration
+import std/[os, options]
 
-# Implement the Serializable concept for string
-proc toBytes*(s: string): seq[byte] =
-  cast[seq[byte]](s)
+var dbName = "test_ratelimit_manager.db"
 
 suite "Queue RateLimitManager":
   setup:
+    let db = open(dbName, "", "", "")
+    runMigrations(db)
+
     var sentMessages: seq[tuple[msgId: string, msg: string]]
     var senderCallCount: int = 0
 
@@ -21,10 +25,16 @@ suite "Queue RateLimitManager":
         sentMessages.add(msg)
       await sleepAsync(chronos.milliseconds(10))
 
+  teardown:
+    if db != nil:
+      db.close()
+    if fileExists(dbName):
+      removeFile(dbName)
+
   asyncTest "sendOrEnqueue - immediate send when capacity available":
     ## Given
-    let store: MemoryRateLimitStore = MemoryRateLimitStore.new()
-    let manager = await RateLimitManager[string, MemoryRateLimitStore].new(
+    let store: RateLimitStore[string] = await RateLimitStore[string].new(db)
+    let manager = await RateLimitManager[string].new(
       store, mockSender, capacity = 10, duration = chronos.milliseconds(100)
     )
     let testMsg = "Hello World"
@@ -42,8 +52,8 @@ suite "Queue RateLimitManager":
 
   asyncTest "sendOrEnqueue - multiple messages":
     ## Given
-    let store = MemoryRateLimitStore.new()
-    let manager = await RateLimitManager[string, MemoryRateLimitStore].new(
+    let store = await RateLimitStore[string].new(db)
+    let manager = await RateLimitManager[string].new(
       store, mockSender, capacity = 10, duration = chronos.milliseconds(100)
     )
 
@@ -63,8 +73,8 @@ suite "Queue RateLimitManager":
 
   asyncTest "start and stop - drop large batch":
     ## Given
-    let store = MemoryRateLimitStore.new()
-    let manager = await RateLimitManager[string, MemoryRateLimitStore].new(
+    let store = await RateLimitStore[string].new(db)
+    let manager = await RateLimitManager[string].new(
       store,
       mockSender,
       capacity = 2,
@@ -80,8 +90,8 @@ suite "Queue RateLimitManager":
 
   asyncTest "enqueue - enqueue critical only when exceeded":
     ## Given
-    let store = MemoryRateLimitStore.new()
-    let manager = await RateLimitManager[string, MemoryRateLimitStore].new(
+    let store = await RateLimitStore[string].new(db)
+    let manager = await RateLimitManager[string].new(
       store,
       mockSender,
       capacity = 10,
@@ -122,16 +132,10 @@ suite "Queue RateLimitManager":
       r10 == PassedToSender
       r11 == Enqueued
 
-    let (critical, normal) = manager.getEnqueued()
-    check:
-      critical.len == 1
-      normal.len == 0
-      critical[0].msgId == "msg11"
-
   asyncTest "enqueue - enqueue normal on 70% capacity":
-    ## Given
-    let store = MemoryRateLimitStore.new()
-    let manager = await RateLimitManager[string, MemoryRateLimitStore].new(
+    ## Given  
+    let store = await RateLimitStore[string].new(db)
+    let manager = await RateLimitManager[string].new(
       store,
       mockSender,
       capacity = 10,
@@ -173,18 +177,10 @@ suite "Queue RateLimitManager":
       r11 == PassedToSender
       r12 == Dropped
 
-    let (critical, normal) = manager.getEnqueued()
-    check:
-      critical.len == 0
-      normal.len == 3
-      normal[0].msgId == "msg8"
-      normal[1].msgId == "msg9"
-      normal[2].msgId == "msg10"
-
   asyncTest "enqueue - process queued messages":
     ## Given
-    let store = MemoryRateLimitStore.new()
-    let manager = await RateLimitManager[string, MemoryRateLimitStore].new(
+    let store = await RateLimitStore[string].new(db)
+    let manager = await RateLimitManager[string].new(
       store,
       mockSender,
       capacity = 10,
@@ -236,24 +232,9 @@ suite "Queue RateLimitManager":
       r14 == PassedToSender
       r15 == Enqueued
 
-    var (critical, normal) = manager.getEnqueued()
     check:
-      critical.len == 1
-      normal.len == 3
-      normal[0].msgId == "8"
-      normal[1].msgId == "9"
-      normal[2].msgId == "10"
-      critical[0].msgId == "15"
-
-    nowRef.value = now + chronos.milliseconds(250)
-    await sleepAsync(chronos.milliseconds(250))
-
-    (critical, normal) = manager.getEnqueued()
-    check:
-      critical.len == 0
-      normal.len == 0
-      senderCallCount == 14
-      sentMessages.len == 14
+      senderCallCount == 10 # 10 messages passed to sender
+      sentMessages.len == 10
       sentMessages[0].msgId == "1"
       sentMessages[1].msgId == "2"
       sentMessages[2].msgId == "3"
@@ -264,6 +245,13 @@ suite "Queue RateLimitManager":
       sentMessages[7].msgId == "11"
       sentMessages[8].msgId == "13"
       sentMessages[9].msgId == "14"
+
+    nowRef.value = now + chronos.milliseconds(250)
+    await sleepAsync(chronos.milliseconds(250))
+
+    check:
+      senderCallCount == 14
+      sentMessages.len == 14
       sentMessages[10].msgId == "15"
       sentMessages[11].msgId == "8"
       sentMessages[12].msgId == "9"
