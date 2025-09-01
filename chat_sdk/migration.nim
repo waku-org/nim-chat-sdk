@@ -3,15 +3,19 @@ import db_connector/db_sqlite
 import chronicles
 
 proc ensureMigrationTable(db: DbConn) =
-  db.exec(sql"""
+  db.exec(
+    sql"""
     CREATE TABLE IF NOT EXISTS schema_migrations (
       filename TEXT PRIMARY KEY,
       applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )
-  """)
+  """
+  )
 
 proc hasMigrationRun(db: DbConn, filename: string): bool =
-  for row in db.fastRows(sql"SELECT 1 FROM schema_migrations WHERE filename = ?", filename):
+  for row in db.fastRows(
+    sql"SELECT 1 FROM schema_migrations WHERE filename = ?", filename
+  ):
     return true
   return false
 
