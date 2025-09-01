@@ -50,6 +50,12 @@ suite "Queue RateLimitManager":
       sentMessages[0].msgId == "msg1"
       sentMessages[0].msg == "Hello World"
 
+    # Check message status
+    let status = await manager.getMessageStatus("msg1")
+    check:
+      status.isSome()
+      status.get() == MessageStatus.PassedToSender
+
   asyncTest "sendOrEnqueue - multiple messages":
     ## Given
     let store = await RateLimitStore[string].new(db)
@@ -70,6 +76,15 @@ suite "Queue RateLimitManager":
       sentMessages[0].msg == "First"
       sentMessages[1].msgId == "msg2"
       sentMessages[1].msg == "Second"
+
+    # Check message statuses
+    let status1 = await manager.getMessageStatus("msg1")
+    let status2 = await manager.getMessageStatus("msg2")
+    check:
+      status1.isSome()
+      status1.get() == MessageStatus.PassedToSender
+      status2.isSome()
+      status2.get() == MessageStatus.PassedToSender
 
   asyncTest "start and stop - drop large batch":
     ## Given
@@ -132,6 +147,18 @@ suite "Queue RateLimitManager":
       r10 == PassedToSender
       r11 == Enqueued
 
+    # Check message statuses
+    let status1 = await manager.getMessageStatus("msg1")
+    let status10 = await manager.getMessageStatus("msg10")
+    let status11 = await manager.getMessageStatus("msg11")
+    check:
+      status1.isSome()
+      status1.get() == MessageStatus.PassedToSender
+      status10.isSome()
+      status10.get() == MessageStatus.PassedToSender
+      status11.isSome()
+      status11.get() == MessageStatus.Enqueued
+
   asyncTest "enqueue - enqueue normal on 70% capacity":
     ## Given  
     let store = await RateLimitStore[string].new(db)
@@ -176,6 +203,21 @@ suite "Queue RateLimitManager":
       r10 == Enqueued
       r11 == PassedToSender
       r12 == Dropped
+
+    # Check message statuses for different outcomes
+    let statusSent = await manager.getMessageStatus("msg1")
+    let statusEnqueued = await manager.getMessageStatus("msg8")
+    let statusCritical = await manager.getMessageStatus("msg11")
+    let statusDropped = await manager.getMessageStatus("msg12")
+    check:
+      statusSent.isSome()
+      statusSent.get() == MessageStatus.PassedToSender
+      statusEnqueued.isSome()
+      statusEnqueued.get() == MessageStatus.Enqueued
+      statusCritical.isSome()
+      statusCritical.get() == MessageStatus.PassedToSender
+      statusDropped.isSome()
+      statusDropped.get() == MessageStatus.Dropped
 
   asyncTest "enqueue - process queued messages":
     ## Given
@@ -256,3 +298,15 @@ suite "Queue RateLimitManager":
       sentMessages[11].msgId == "8"
       sentMessages[12].msgId == "9"
       sentMessages[13].msgId == "10"
+
+    # Check message statuses after queue processing
+    let statusProcessed8 = await manager.getMessageStatus("8")
+    let statusProcessed15 = await manager.getMessageStatus("15")
+    let statusDropped12 = await manager.getMessageStatus("12")
+    check:
+      statusProcessed8.isSome()
+      statusProcessed8.get() == MessageStatus.PassedToSender
+      statusProcessed15.isSome()
+      statusProcessed15.get() == MessageStatus.PassedToSender
+      statusDropped12.isSome()
+      statusDropped12.get() == MessageStatus.Dropped

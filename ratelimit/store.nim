@@ -11,7 +11,7 @@ type
     normalLength: int
     nextBatchId: int
 
-  BucketState* {.pure} = object
+  BucketState* {.pure.} = object
     budget*: int
     budgetCap*: int
     lastTimeFull*: Moment
@@ -31,7 +31,7 @@ const BUCKET_STATE_KEY = "rate_limit_bucket_state"
 
 ## TODO find a way to make these procs async
 
-proc new*[T](M: type[RateLimitStore[T]], db: DbConn): Future[M] {.async} =
+proc new*[T](M: type[RateLimitStore[T]], db: DbConn): Future[M] {.async.} =
   result = M(db: db, criticalLength: 0, normalLength: 0, nextBatchId: 1)
 
   # Initialize cached lengths from database
@@ -227,7 +227,7 @@ proc getMessageStatus*[T](
   if statusStr == "":
     return none(MessageStatus)
 
-  return some(MessageStatus.parse(statusStr))
+  return some(parseEnum[MessageStatus](statusStr))
 
 proc getQueueLength*[T](store: RateLimitStore[T], queueType: QueueType): int =
   case queueType

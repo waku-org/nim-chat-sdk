@@ -178,7 +178,7 @@ proc sendOrEnqueue*[T](
     of Priority.Normal:
       return await manager.pushToQueueUpdatingStatus(QueueType.Normal, msgs)
     of Priority.Optional:
-      return MessageStatus.Dropped
+      return await manager.updateStatuses(msgs, MessageStatus.Dropped)
   of CapacityState.None:
     case priority
     of Priority.Critical:

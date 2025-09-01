@@ -14,6 +14,6 @@ CREATE TABLE IF NOT EXISTS ratelimit_queues (
 
 CREATE TABLE IF NOT EXISTS ratelimit_message_status (
     msg_id TEXT PRIMARY KEY,
-    "status" INTEGER NOT NULL,
+    "status" TEXT NOT NULL,
     updated_at INTEGER NOT NULL
 );
