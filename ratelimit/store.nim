@@ -22,6 +22,8 @@ type
 
 const BUCKET_STATE_KEY = "rate_limit_bucket_state"
 
+## TODO find a way to make these procs async
+
 proc new*[T](M: type[RateLimitStore[T]], db: DbConn): Future[M] {.async} =
   result = M(db: db, criticalLength: 0, normalLength: 0, nextBatchId: 1)
 

@@ -4,6 +4,8 @@ import chronos, std/math, std/options
 
 const BUDGET_COMPENSATION_LIMIT_PERCENT = 0.25
 
+## TODO! This will be remoded and replaced by https://github.com/status-im/nim-chronos/pull/582
+
 ## This is an extract from chronos/rate_limit.nim due to the found bug in the original implementation.
 ## Unfortunately that bug cannot be solved without harm the original features of TokenBucket class.
 ## So, this current shortcut is used to enable move ahead with nwaku rate limiter implementation.
