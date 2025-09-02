@@ -11,7 +11,7 @@ type
     normalLength: int
     nextBatchId: int
 
-  BucketState* {.pure} = object
+  BucketState* {.pure.} = object
     budget*: int
     budgetCap*: int
     lastTimeFull*: Moment
@@ -20,11 +20,18 @@ type
     Critical = "critical"
     Normal = "normal"
 
+  MessageStatus* {.pure.} = enum
+    PassedToSender
+    Enqueued
+    Dropped
+    DroppedBatchTooLarge
+    DroppedFailedToEnqueue
+
 const BUCKET_STATE_KEY = "rate_limit_bucket_state"
 
 ## TODO find a way to make these procs async
 
-proc new*[T](M: type[RateLimitStore[T]], db: DbConn): Future[M] {.async} =
+proc new*[T](M: type[RateLimitStore[T]], db: DbConn): Future[M] {.async.} =
   result = M(db: db, criticalLength: 0, normalLength: 0, nextBatchId: 1)
 
   # Initialize cached lengths from database
@@ -191,6 +198,36 @@ proc popFromQueue*[T](
     return some(msgs)
   except:
     return none(seq[tuple[msgId: string, msg: T]])
+
+proc updateMessageStatuses*[T](
+    store: RateLimitStore[T], messageIds: seq[string], status: MessageStatus
+): Future[bool] {.async.} =
+  try:
+    let now = times.getTime().toUnix()
+    store.db.exec(sql"BEGIN TRANSACTION")
+    for msgId in messageIds:
+      store.db.exec(
+        sql"INSERT INTO ratelimit_message_status (msg_id, status, updated_at) VALUES (?, ?, ?) ON CONFLICT(msg_id) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at",
+        msgId,
+        status,
+        now,
+      )
+    store.db.exec(sql"COMMIT")
+    return true
+  except:
+    store.db.exec(sql"ROLLBACK")
+    return false
+
+proc getMessageStatus*[T](
+    store: RateLimitStore[T], messageId: string
+): Future[Option[MessageStatus]] {.async.} =
+  let statusStr = store.db.getValue(
+    sql"SELECT status FROM ratelimit_message_status WHERE msg_id = ?", messageId
+  )
+  if statusStr == "":
+    return none(MessageStatus)
+
+  return some(parseEnum[MessageStatus](statusStr))
 
 proc getQueueLength*[T](store: RateLimitStore[T], queueType: QueueType): int =
   case queueType

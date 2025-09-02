@@ -11,3 +11,9 @@ CREATE TABLE IF NOT EXISTS ratelimit_queues (
     created_at INTEGER NOT NULL,
     PRIMARY KEY (queue_type, batch_id, msg_id)
 );
+
+CREATE TABLE IF NOT EXISTS ratelimit_message_status (
+    msg_id TEXT PRIMARY KEY,
+    "status" TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
