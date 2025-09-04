@@ -7,7 +7,7 @@ license = "MIT"
 srcDir = "src"
 
 ### Dependencies
-requires "nim >= 2.2.4", "chronicles", "chronos", "db_connector", "flatty"
+requires "nim >= 2.2.4", "chronicles", "chronos", "db_connector", "flatty", "waku#nimble-fix-next"
 
 task buildSharedLib, "Build shared library for C bindings":
   exec "nim c --mm:refc --app:lib --out:../library/c-bindings/libchatsdk.so chat_sdk/chat_sdk.nim"
@@ -20,3 +20,9 @@ task migrate, "Run database migrations":
 
 task segment, "Run segmentation":
   exec "nim c -r chat_sdk/segmentation.nim"
+
+task subscribe, "Run waku subscription service":
+  exec "nim c -r apps/waku_subscriber.nim"
+
+task publish, "Run waku publishing service":
+  exec "nim c -r apps/waku_publisher.nim"
