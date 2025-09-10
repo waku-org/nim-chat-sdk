@@ -34,5 +34,5 @@ task subscribe, "Run waku subscription service":
   ensureRln()
   exec "nim c --passL:build/librln.a --passL:-lm -r apps/waku_subscriber.nim"
 
-task publish, "Run waku publishing service":
-  exec "nim c -r apps/waku_publisher.nim"
+task publishing, "Run waku publishing service":
+  exec "nim c --passL:build/librln.a --passL:-lm -r apps/waku_publisher.nim"
