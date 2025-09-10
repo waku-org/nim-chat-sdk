@@ -7,7 +7,16 @@ license = "MIT"
 srcDir = "src"
 
 ### Dependencies
-requires "nim >= 2.2.4", "chronicles", "chronos", "db_connector", "flatty", "waku#nimble-fix-next"
+requires "nim >= 2.2.4", "chronicles", "chronos", "db_connector", "flatty", "waku#799793dba7ef78eba41582ed55db01a2d5d7500a"
+
+proc ensureRln(libFile: string = "build/librln.a", version = "v0.7.0") =
+  if not fileExists(libFile):
+    echo "Building RLN library..."
+    let buildDir = getCurrentDir()
+    let outFile = libFile
+    exec "bash ./scripts/build_rln.sh " & buildDir & " " & version & " " & outFile
+  else:
+    echo "RLN library already exists: " & libFile
 
 task buildSharedLib, "Build shared library for C bindings":
   exec "nim c --mm:refc --app:lib --out:../library/c-bindings/libchatsdk.so chat_sdk/chat_sdk.nim"
@@ -22,7 +31,8 @@ task segment, "Run segmentation":
   exec "nim c -r chat_sdk/segmentation.nim"
 
 task subscribe, "Run waku subscription service":
-  exec "nim c -r apps/waku_subscriber.nim"
+  ensureRln()
+  exec "nim c --passL:build/librln.a --passL:-lm -r apps/waku_subscriber.nim"
 
 task publish, "Run waku publishing service":
   exec "nim c -r apps/waku_publisher.nim"
