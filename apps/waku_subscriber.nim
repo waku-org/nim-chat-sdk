@@ -20,7 +20,7 @@ import
     waku_relay,
   ]
 
-# An accesible bootstrap node. See waku.sandbox fleets.status.im
+# A bootstrap node. See waku.sandbox fleets.status.im
 const bootstrapNode =
   "enr:-QEkuEB3WHNS-xA3RDpfu9A2Qycr3bN3u7VoArMEiDIFZJ6" &
   "6F1EB3d4wxZN1hcdcOX-RfuXB-MQauhJGQbpz3qUofOtLAYJpZI" &
