@@ -18,6 +18,11 @@ make build-go     # Verify Go bindings compile
 make run-go-example
 ```
 
+## Modules
+
+[Rate limit](ratelimit/README.md)
+[Segmentation](ratelimit/README.segmentation.md)
+
 ## TODO
 
 - [ ] Follow closer the integrations from [this repo](https://github.com/logos-co/nim-c-library-guide)
