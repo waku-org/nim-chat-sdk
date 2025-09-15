@@ -26,6 +26,7 @@ tests/*
 !*.nim
 ratelimit/*
 !*.nim
+!*.md
 !*.proto
 nimble.develop
 nimble.paths
