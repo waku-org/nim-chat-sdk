@@ -16,7 +16,6 @@ Split large payloads into Waku-sized segments with optional Reed–Solomon parit
 - **Outbound**: `segmentMessage(handler, chunk: Chunk): Result[seq[Chunk], string]`
 - **Inbound**: `handleSegmentationLayer(handler, message: var Message): Result[void, string]`
 - **Helpers**: `isParityMessage(segment: SegmentMessage): bool`
-- **Parameters**: `segmentSize` (bytes); provide `SegmentationPersistence` instance
 
 Notes
 - Parity rate is 12.5% (`SegmentsParityRate = 0.125`).
