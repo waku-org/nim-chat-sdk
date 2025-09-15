@@ -20,8 +20,8 @@ make run-go-example
 
 ## Modules
 
-[Rate limit](ratelimit/README.md)
-[Segmentation](ratelimit/README.segmentation.md)
+- [Rate limit](ratelimit/README.md)
+- [Segmentation](ratelimit/README.segmentation.md)
 
 ## TODO
 
