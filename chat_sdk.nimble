@@ -7,7 +7,13 @@ license = "MIT"
 srcDir = "src"
 
 ### Dependencies
-requires "nim >= 2.2.4", "chronicles", "chronos", "db_connector", "flatty", "waku#799793dba7ef78eba41582ed55db01a2d5d7500a"
+requires "nim >= 2.2.4",
+  "chronicles",
+  "chronos",
+  "db_connector",
+  "flatty",
+  "waku#799793dba7ef78eba41582ed55db01a2d5d7500a",
+  "noiseprotocol >= 0.0.2"
 
 proc ensureRln(libFile: string = "build/librln.a", version = "v0.7.0") =
   if not fileExists(libFile):
@@ -36,3 +42,6 @@ task subscribe, "Run waku subscription service":
 
 task publishing, "Run waku publishing service":
   exec "nim c --passL:build/librln.a --passL:-lm -r apps/waku_publisher.nim"
+
+task noise, "Run noise protocol demo":
+  exec "nim c -r apps/noise.nim"
